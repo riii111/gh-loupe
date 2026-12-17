@@ -70,6 +70,7 @@ assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' \
 
 "$GH_LOUPE_BIN" pr checks --help >"$tmpdir/help.stdout"
 grep -F -- '--failed-only' "$tmpdir/help.stdout" >/dev/null
+grep -F -- '--wait --head SHA|current' "$tmpdir/help.stdout" >/dev/null
 
 if (
   export GH_TEST_CHECKS_STATUS=unexpected

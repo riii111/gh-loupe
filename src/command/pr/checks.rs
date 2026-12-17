@@ -182,7 +182,7 @@ fn parse_wait_timeout(program: &str, value: &str) -> Result<u64> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} pr checks [-h] [--repo REPO] [--failed-only] [--required] [--failed-diagnostics] [--include-failed-logs] [--timeout SECONDS] [--quiet] [--wait --head SHA] [--wait-timeout SECONDS] target"
+        "usage: {program} pr checks [-h] [--repo REPO] [--failed-only] [--required] [--failed-diagnostics] [--include-failed-logs] [--timeout SECONDS] [--quiet] [--wait --head SHA|current] [--wait-timeout SECONDS] target"
     )
 }
 
