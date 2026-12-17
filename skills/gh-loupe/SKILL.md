@@ -47,6 +47,7 @@ versionが`0.13.1`以上なら、該当commandの入力・応答仕様を確認�
 - 状態や件数だけなら`overview`、本文やcommentが必要なときだけ対応するcommandを追加する。
 - 未解決reviewの確認はthread一覧を取得してから、判断に必要なthreadだけを取得する。解決済みthread、折り畳み内容、diff hunkは必要な場合だけ含める。
 - checkは全体を確認してから、失敗checkの診断やlogへ進む。検索とcommitからの逆引きは対象repositoryを指定して使う。
+- CI完了待ちには`pr checks TARGET --wait --head current`を使う。レビュー済みなど特定の版を検証する場合は`current`ではなくそのSHAを渡す。終了コード、`data.status`、`data.requiredStatus`を確認する。全件の成功は観測済みチェックの結果を表し、未出現のチェックや必須条件の充足は保証しない。`--required`では必須条件を確認できない場合は終了コード6を返す。
 
 ## Boundaries
 

@@ -3,6 +3,11 @@ pub struct Target {
     pub number: String,
 }
 
+pub struct CheckWaitOptions {
+    pub head: String,
+    pub timeout_seconds: u64,
+}
+
 #[derive(Clone, Copy)]
 pub struct CheckDiagnosticsOptions {
     pub selection: CheckSelection,

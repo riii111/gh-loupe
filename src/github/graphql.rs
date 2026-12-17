@@ -118,6 +118,67 @@ pub fn pull_request_check_contexts(
     deadline: Instant,
     timeout_message: &str,
 ) -> Result<(String, Vec<Value>)> {
+    let (head, contexts, _) = check_contexts(target, deadline, timeout_message, None)?;
+    Ok((head, contexts))
+}
+
+pub fn wait_check_contexts(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+    expected_head: &str,
+) -> Result<(String, Vec<Value>, String)> {
+    let (head, contexts, merge_state) =
+        check_contexts(target, deadline, timeout_message, Some(expected_head))?;
+    Ok((
+        head,
+        contexts,
+        merge_state.ok_or_else(invalid_graphql_response)?,
+    ))
+}
+
+pub fn pull_request_head(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+) -> Result<String> {
+    let (owner, name) = target
+        .repository
+        .split_once('/')
+        .expect("repository is validated");
+    let number = target
+        .number
+        .parse::<i32>()
+        .map_err(|_| invalid_graphql_response())?;
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
+    let data = query_with_deadline(
+        query,
+        &json!({"owner": owner, "name": name, "number": number}),
+        deadline,
+        timeout_message,
+    )?;
+    let pr = pagination::value_at(&data, &["repository", "pullRequest"])?;
+    if pr.is_null() {
+        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            "pull request not found: {}#{}",
+            target.repository, target.number
+        ))));
+    }
+    let head = pagination::value_at(pr, &["headRefOid"])?
+        .as_str()
+        .ok_or_else(invalid_graphql_response)?;
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid_graphql_response());
+    }
+    Ok(head.to_ascii_lowercase())
+}
+
+fn check_contexts(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+    expected_head: Option<&str>,
+) -> Result<(String, Vec<Value>, Option<String>)> {
     let (owner, name) = target
         .repository
         .split_once('/')
@@ -137,8 +198,18 @@ pub fn pull_request_check_contexts(
             "number": number,
             "cursor": cursor_tracker.cursor(),
         });
-        let data =
-            query_with_deadline(CHECK_CONTEXTS_QUERY, &variables, deadline, timeout_message)?;
+        let wait_query = expected_head.map(|_| {
+            CHECK_CONTEXTS_QUERY.replace(
+                "pullRequest(number: $number) {",
+                "pullRequest(number: $number) { headRefOid mergeStateStatus",
+            )
+        });
+        let data = query_with_deadline(
+            wait_query.as_deref().unwrap_or(CHECK_CONTEXTS_QUERY),
+            &variables,
+            deadline,
+            timeout_message,
+        )?;
         let pull_request = pagination::take_value_at(data, &["repository", "pullRequest"])?;
         if pull_request.is_null() {
             return Err(Exit::runtime(&RuntimeError::not_found(format!(
@@ -146,6 +217,21 @@ pub fn pull_request_check_contexts(
                 target.repository, target.number
             ))));
         }
+        let merge_state = if let Some(expected) = expected_head {
+            let actual = pagination::value_at(&pull_request, &["headRefOid"])?
+                .as_str()
+                .ok_or_else(invalid_graphql_response)?;
+            let state = pagination::value_at(&pull_request, &["mergeStateStatus"])?
+                .as_str()
+                .ok_or_else(invalid_graphql_response)?
+                .to_owned();
+            if actual != expected {
+                return Ok((actual.to_owned(), Vec::new(), Some(state)));
+            }
+            Some(state)
+        } else {
+            None
+        };
         let mut commits = pagination::take_value_at(pull_request, &["commits"])?;
         let commit = pagination::take_nodes(&mut commits)?
             .into_iter()
@@ -160,17 +246,23 @@ pub fn pull_request_check_contexts(
             .as_deref()
             .is_some_and(|expected| expected != current_oid.as_str())
         {
+            if expected_head.is_some() {
+                return Ok((current_oid, Vec::new(), merge_state));
+            }
             return Err(invalid_graphql_response());
+        }
+        if expected_head.is_some_and(|expected| expected != current_oid) {
+            return Ok((current_oid, Vec::new(), merge_state));
         }
         head_oid = Some(current_oid.clone());
         let rollup = pagination::take_value_at(commit, &["statusCheckRollup"])?;
         if rollup.is_null() {
-            return Ok((current_oid, contexts));
+            return Ok((current_oid, contexts, merge_state));
         }
         let mut connection = pagination::take_value_at(rollup, &["contexts"])?;
         contexts.extend(pagination::take_nodes(&mut connection)?);
         if cursor_tracker.next(&connection)?.is_none() {
-            return Ok((current_oid, contexts));
+            return Ok((current_oid, contexts, merge_state));
         }
     }
 }
