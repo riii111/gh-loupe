@@ -34,7 +34,7 @@ where
                 return Ok(true);
             }
             if let Some(value) = super::super::exact_long_option_value(option, "--wait-timeout") {
-                wait_timeout_seconds = parse_timeout(program, value)?;
+                wait_timeout_seconds = parse_wait_timeout(program, value)?;
                 wait_timeout_set = true;
                 return Ok(true);
             }
@@ -50,7 +50,7 @@ where
                     if option == "--head" {
                         head = Some(value);
                     } else {
-                        wait_timeout_seconds = parse_timeout(program, &value)?;
+                        wait_timeout_seconds = parse_wait_timeout(program, &value)?;
                         wait_timeout_set = true;
                     }
                 }
@@ -139,11 +139,12 @@ fn validate_wait(
     if wait_timeout_set && !wait {
         return Err(argument_error(program, "--wait-timeout requires --wait"));
     }
-    if head.is_some_and(|value| value.len() != 40 || !value.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
+    if head.is_some_and(|value| {
+        value != "current" && (value.len() != 40 || !value.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) {
         return Err(argument_error(
             program,
-            "argument --head: expected a full 40-character SHA",
+            "argument --head: expected current or a full 40-character SHA",
         ));
     }
     Ok(())
@@ -169,6 +170,16 @@ fn parse_timeout(program: &str, value: &str) -> Result<u64> {
     Ok(seconds)
 }
 
+fn parse_wait_timeout(program: &str, value: &str) -> Result<u64> {
+    parse_timeout(program, value).map_err(|mut error| {
+        error.message = error
+            .message
+            .replace("argument --timeout:", "argument --wait-timeout:")
+            .replace("diagnostic deadline", "wait deadline");
+        error
+    })
+}
+
 fn usage(program: &str) -> String {
     format!(
         "usage: {program} pr checks [-h] [--repo REPO] [--failed-only] [--required] [--failed-diagnostics] [--include-failed-logs] [--timeout SECONDS] [--quiet] [--wait --head SHA] [--wait-timeout SECONDS] target"
@@ -181,7 +192,7 @@ pub(super) fn argument_error(program: &str, message: &str) -> Exit {
 
 fn print_help(program: &str) -> Result<()> {
     let text = format!(
-        "{}\n\npositional arguments:\n  target                 PR number or GitHub pull request URL\n\noptions:\n  -h, --help             show this help message and exit\n  --repo REPO            OWNER/REPO; inferred from cwd when omitted\n  --failed-only          return the check summary and failed checks only\n  --required             only return required checks\n  --failed-diagnostics   include annotations for failed checks\n  --include-failed-logs  include annotations and bounded logs for failed checks\n  --timeout SECONDS      diagnostic timeout (default: 90)\n  --quiet                suppress diagnostic progress\n  --wait                 wait for checks on a fixed head\n  --head SHA             expected full head SHA (required with --wait)\n  --wait-timeout SECONDS wait timeout (default: 600)\n",
+        "{}\n\npositional arguments:\n  target                 PR number or GitHub pull request URL\n\noptions:\n  -h, --help             show this help message and exit\n  --repo REPO            OWNER/REPO; inferred from cwd when omitted\n  --failed-only          return the check summary and failed checks only\n  --required             only return required checks\n  --failed-diagnostics   include annotations for failed checks\n  --include-failed-logs  include annotations and bounded logs for failed checks\n  --timeout SECONDS      diagnostic timeout (default: 90)\n  --quiet                suppress diagnostic progress\n  --wait                 wait for checks on a fixed head\n  --head SHA|current     expected full head SHA, or fix the current head\n  --wait-timeout SECONDS wait timeout (default: 600)\n",
         usage(program)
     );
     super::super::write_stdout(&text)

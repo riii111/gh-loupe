@@ -3,7 +3,7 @@ set -Eeuo pipefail
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo_root/tests/assertions.sh"
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-wait.XXXXXX")"
-trap 'rm -f "$tmpdir/bin/gh" "$tmpdir/out" "$tmpdir/err"; rmdir "$tmpdir/bin" "$tmpdir"' EXIT
+trap 'rm -f "$tmpdir/bin/gh" "$tmpdir/out" "$tmpdir/err" "$tmpdir/count"; rmdir "$tmpdir/bin" "$tmpdir"' EXIT
 mkdir "$tmpdir/bin"
 cat > "$tmpdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -14,6 +14,9 @@ if [[ "$MODE" == fetch-error ]]; then
   exit 1
 fi
 if [[ "$MODE" == changed ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+if [[ "$MODE" == current-changed ]]; then
+  if [[ -e "$COUNT_FILE" ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else touch "$COUNT_FILE"; fi
+fi
 state=SUCCESS
 if [[ "$MODE" == failed ]]; then state=FAILURE; fi
 merge_state=CLEAN
@@ -23,10 +26,17 @@ GH
 chmod +x "$tmpdir/bin/gh"
 export PATH="$tmpdir/bin:$PATH"
 export FIXTURE="$repo_root/tests/fixtures/data/gh-diagnostics/no-failures.json"
+export COUNT_FILE="$tmpdir/count"
 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 MODE=passed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" --required >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and (.data.checks | length == 1)' "$tmpdir/out" >/dev/null
 test ! -s "$tmpdir/err"
+MODE=passed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head current >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' "$tmpdir/out" >/dev/null
+status=0
+MODE=current-changed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head current >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+test "$status" -eq 4
+assert_json '.data.status == "headChanged" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and .data.actualHead == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' "$tmpdir/err" >/dev/null
 MODE=blocked "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.status == "passed" and .data.requiredStatus == "unconfirmed"' "$tmpdir/out" >/dev/null
 status=0

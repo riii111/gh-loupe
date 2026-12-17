@@ -137,6 +137,42 @@ pub fn wait_check_contexts(
     ))
 }
 
+pub fn pull_request_head(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+) -> Result<String> {
+    let (owner, name) = target
+        .repository
+        .split_once('/')
+        .expect("repository is validated");
+    let number = target
+        .number
+        .parse::<i32>()
+        .map_err(|_| invalid_graphql_response())?;
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
+    let data = query_with_deadline(
+        query,
+        &json!({"owner": owner, "name": name, "number": number}),
+        deadline,
+        timeout_message,
+    )?;
+    let pr = pagination::value_at(&data, &["repository", "pullRequest"])?;
+    if pr.is_null() {
+        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            "pull request not found: {}#{}",
+            target.repository, target.number
+        ))));
+    }
+    let head = pagination::value_at(pr, &["headRefOid"])?
+        .as_str()
+        .ok_or_else(invalid_graphql_response)?;
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid_graphql_response());
+    }
+    Ok(head.to_ascii_lowercase())
+}
+
 fn check_contexts(
     target: &Target,
     deadline: Instant,
