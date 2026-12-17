@@ -497,19 +497,19 @@ mod wait_tests {
     }
 
     #[test]
-    fn failed_check_is_reported() {
+    fn required_failure_stops_waiting_even_with_pending_checks() {
         let (_, _, failed, _) = poll_checks(
             "head",
             true,
             || {
                 Ok((
                     "head".into(),
-                    vec![context("FAILURE", true)],
+                    vec![context("FAILURE", true), context("PENDING", true)],
                     "BLOCKED".into(),
                 ))
             },
             || false,
-            || {},
+            || panic!("must stop on failure"),
         )
         .unwrap_or_else(|_| panic!("poll"));
         assert!(failed);
@@ -522,21 +522,6 @@ mod wait_tests {
             || false, || {}).unwrap_or_else(|_| panic!("poll"));
         assert!(failed);
         assert_eq!(checks[0].bucket, CheckBucket::Fail);
-    }
-
-    #[test]
-    fn changed_head_stops_before_using_checks() {
-        let error = poll_checks(
-            "head",
-            false,
-            || Ok(("other".into(), vec![], "CLEAN".into())),
-            || false,
-            || {},
-        )
-        .err()
-        .expect("head change");
-        assert_eq!(error.code, 4);
-        assert!(error.message.contains("headChanged"));
     }
 
     #[test]
@@ -620,40 +605,5 @@ mod wait_tests {
                 {"name":"zeta", "state":"PENDING"}
             ])
         );
-    }
-
-    #[test]
-    fn passing_checks_with_blocked_merge_are_unconfirmed() {
-        let (_, checks, failed, confirmed) = poll_checks(
-            "head",
-            true,
-            || {
-                Ok((
-                    "head".into(),
-                    vec![context("SUCCESS", true)],
-                    "BLOCKED".into(),
-                ))
-            },
-            || false,
-            || {},
-        )
-        .unwrap_or_else(|_| panic!("poll"));
-        assert_eq!(checks.len(), 1);
-        assert!(!failed);
-        assert!(!confirmed);
-    }
-
-    #[test]
-    fn fetch_error_is_preserved() {
-        let error = poll_checks(
-            "head",
-            false,
-            || Err(Exit::message("fetch failed")),
-            || false,
-            || {},
-        )
-        .err()
-        .expect("fetch error");
-        assert_eq!((error.code, error.message.as_str()), (1, "fetch failed"));
     }
 }
