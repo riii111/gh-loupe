@@ -170,11 +170,11 @@ pub fn wait(
         wait.timeout_seconds
     );
     let expected = if wait.head == "current" {
-        match github::graphql::pull_request_head(target, deadline, &timeout_message) {
-            Ok(head) => head,
-            Err(_) if Instant::now() >= deadline => return Err(wait_timeout(None, "unknown", &[])),
-            Err(error) => return Err(error),
+        let head = github::graphql::pull_request_head(target, deadline, &timeout_message);
+        if Instant::now() >= deadline {
+            return Err(wait_timeout(None, "unknown", &[]));
         }
+        head?
     } else {
         wait.head
     };
@@ -261,13 +261,11 @@ fn poll_checks(
         if expired() {
             return Err(wait_timeout(Some(expected), waiting_for, &last_pending));
         }
-        let (head, contexts, merge_state) = match fetch() {
-            Ok(snapshot) => snapshot,
-            Err(_) if expired() => {
-                return Err(wait_timeout(Some(expected), waiting_for, &last_pending));
-            }
-            Err(error) => return Err(error),
-        };
+        let snapshot = fetch();
+        if expired() {
+            return Err(wait_timeout(Some(expected), waiting_for, &last_pending));
+        }
+        let (head, contexts, merge_state) = snapshot?;
         if head != expected {
             return Err(wait_exit("headChanged", expected, Some(&head), 4));
         }
@@ -605,5 +603,45 @@ mod wait_tests {
                 {"name":"zeta", "state":"PENDING"}
             ])
         );
+    }
+
+    #[test]
+    fn late_snapshot_times_out_with_the_last_observation_within_deadline() {
+        for (head, state) in [
+            ("head", "SUCCESS"),
+            ("head", "FAILURE"),
+            ("other", "SUCCESS"),
+        ] {
+            let elapsed = Cell::new(false);
+            let mut calls = 0;
+            let error = poll_checks(
+                "head",
+                false,
+                || {
+                    calls += 1;
+                    if calls == 1 {
+                        Ok((
+                            "head".into(),
+                            vec![context("PENDING", true)],
+                            "BLOCKED".into(),
+                        ))
+                    } else {
+                        elapsed.set(true);
+                        Ok((head.into(), vec![context(state, true)], "CLEAN".into()))
+                    }
+                },
+                || elapsed.get(),
+                || {},
+            )
+            .err()
+            .expect("timeout");
+            assert_eq!(error.code, 5);
+            let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
+            assert_eq!(value["data"]["waitingFor"], "completion");
+            assert_eq!(
+                value["data"]["pendingChecks"],
+                json!([{"name":"ci", "state":"PENDING"}])
+            );
+        }
     }
 }
