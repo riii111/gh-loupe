@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+source "$repo_root/tests/assertions.sh"
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-wait.XXXXXX")"
+trap 'rm -f "$tmpdir/bin/gh" "$tmpdir/out" "$tmpdir/err"; rmdir "$tmpdir/bin" "$tmpdir"' EXIT
+mkdir "$tmpdir/bin"
+cat > "$tmpdir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+if [[ "$MODE" == fetch-error ]]; then
+  printf 'network connection refused\n' >&2
+  exit 1
+fi
+if [[ "$MODE" == changed ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+state=SUCCESS
+if [[ "$MODE" == failed ]]; then state=FAILURE; fi
+merge_state=CLEAN
+if [[ "$MODE" == blocked ]]; then merge_state=BLOCKED; fi
+jq --arg head "$head" --arg state "$state" --arg merge_state "$merge_state" '.data.repository.pullRequest.headRefOid = $head | .data.repository.pullRequest.mergeStateStatus = $merge_state | .data.repository.pullRequest.commits.nodes[0].commit.oid = $head | .data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{"__typename":"StatusContext","context":"ci","isRequired":true,"state":$state,"targetUrl":null}]' "$FIXTURE"
+GH
+chmod +x "$tmpdir/bin/gh"
+export PATH="$tmpdir/bin:$PATH"
+export FIXTURE="$repo_root/tests/fixtures/data/gh-diagnostics/no-failures.json"
+head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+MODE=passed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" --required >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and (.data.checks | length == 1)' "$tmpdir/out" >/dev/null
+test ! -s "$tmpdir/err"
+MODE=blocked "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.status == "passed" and .data.requiredStatus == "unconfirmed"' "$tmpdir/out" >/dev/null
+status=0
+MODE=blocked "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" --required >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+test "$status" -eq 6
+test ! -s "$tmpdir/out"
+assert_json '.data.status == "unconfirmed" and .data.requiredStatus == "unconfirmed"' "$tmpdir/err" >/dev/null
+for entry in failed:3 changed:4 fetch-error:1; do
+  mode="${entry%:*}"
+  expected="${entry#*:}"
+  status=0
+  MODE="$mode" "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+  test "$status" -eq "$expected"
+  test ! -s "$tmpdir/out"
+  case "$mode" in
+    failed) assert_json '.data.status == "failed" and .data.checks[0].bucket == "fail"' "$tmpdir/err" >/dev/null ;;
+    changed) assert_json '.data.status == "headChanged" and .data.actualHead == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' "$tmpdir/err" >/dev/null ;;
+    fetch-error) assert_json '.error.kind == "network"' "$tmpdir/err" >/dev/null ;;
+  esac
+done
+status=0
+"$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+test "$status" -eq 2
+test ! -s "$tmpdir/out"

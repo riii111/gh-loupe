@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crate::error::{Exit, Result};
-use crate::model::{CheckDiagnosticsOptions, CheckSelection, Target};
+use crate::model::{CheckDiagnosticsOptions, CheckSelection, CheckWaitOptions, Target};
 use crate::usecase;
 
 pub(super) fn parse_args<I>(program: &str, values: I) -> Result<super::super::Args>
@@ -14,6 +14,10 @@ where
     let mut include_failed_logs = false;
     let mut timeout_seconds = 90;
     let mut quiet = false;
+    let mut wait = false;
+    let mut head = None;
+    let mut wait_timeout_seconds = 600;
+    let mut wait_timeout_set = false;
     let parsed = super::super::parse_subcommand_args(
         program,
         values,
@@ -25,7 +29,31 @@ where
                 timeout_seconds = parse_timeout(program, value)?;
                 return Ok(true);
             }
+            if let Some(value) = super::super::exact_long_option_value(option, "--head") {
+                head = Some(value.to_owned());
+                return Ok(true);
+            }
+            if let Some(value) = super::super::exact_long_option_value(option, "--wait-timeout") {
+                wait_timeout_seconds = parse_timeout(program, value)?;
+                wait_timeout_set = true;
+                return Ok(true);
+            }
             match option {
+                "--wait" => wait = true,
+                "--head" | "--wait-timeout" => {
+                    let Some(value) = values.next().filter(|value| !value.starts_with('-')) else {
+                        return Err(argument_error(
+                            program,
+                            &format!("argument {option}: expected one argument"),
+                        ));
+                    };
+                    if option == "--head" {
+                        head = Some(value);
+                    } else {
+                        wait_timeout_seconds = parse_timeout(program, &value)?;
+                        wait_timeout_set = true;
+                    }
+                }
                 "--failed-only" => failed_only = true,
                 "--required" => required = true,
                 "--failed-diagnostics" => failed_diagnostics = true,
@@ -34,19 +62,7 @@ where
                     failed_diagnostics = true;
                 }
                 "--timeout" => {
-                    let Some(value) = values.next() else {
-                        return Err(argument_error(
-                            program,
-                            "argument --timeout: expected one argument",
-                        ));
-                    };
-                    if value.starts_with('-') {
-                        return Err(argument_error(
-                            program,
-                            "argument --timeout: expected one argument",
-                        ));
-                    }
-                    timeout_seconds = parse_timeout(program, &value)?;
+                    timeout_seconds = next_timeout(program, values)?;
                 }
                 "--quiet" => quiet = true,
                 _ => return Ok(false),
@@ -62,9 +78,14 @@ where
         ));
     };
     super::super::unrecognized_args(program, argument_error, &parsed.unrecognized)?;
+    validate_wait(program, wait, head.as_deref(), wait_timeout_set)?;
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Checks {
             required,
+            wait: head.map(|head| CheckWaitOptions {
+                head: head.to_ascii_lowercase(),
+                timeout_seconds: wait_timeout_seconds,
+            }),
             diagnostics: CheckDiagnosticsOptions {
                 selection: if failed_only {
                     CheckSelection::FailedOnly
@@ -87,8 +108,45 @@ pub(super) fn execute(
     target: &Target,
     required: bool,
     diagnostics: CheckDiagnosticsOptions,
+    wait: Option<CheckWaitOptions>,
 ) -> Result<serde_json::Value> {
-    usecase::pull_request::checks::execute(target, required, diagnostics)
+    wait.map_or_else(
+        || usecase::pull_request::checks::execute(target, required, diagnostics),
+        |wait| usecase::pull_request::checks::wait(target, required, diagnostics, wait),
+    )
+}
+
+fn next_timeout(program: &str, values: &mut impl Iterator<Item = String>) -> Result<u64> {
+    let value = values
+        .next()
+        .filter(|value| !value.starts_with('-'))
+        .ok_or_else(|| argument_error(program, "argument --timeout: expected one argument"))?;
+    parse_timeout(program, &value)
+}
+
+fn validate_wait(
+    program: &str,
+    wait: bool,
+    head: Option<&str>,
+    wait_timeout_set: bool,
+) -> Result<()> {
+    if wait != head.is_some() {
+        return Err(argument_error(
+            program,
+            "--wait and --head must be used together",
+        ));
+    }
+    if wait_timeout_set && !wait {
+        return Err(argument_error(program, "--wait-timeout requires --wait"));
+    }
+    if head.is_some_and(|value| value.len() != 40 || !value.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(argument_error(
+            program,
+            "argument --head: expected a full 40-character SHA",
+        ));
+    }
+    Ok(())
 }
 
 fn parse_timeout(program: &str, value: &str) -> Result<u64> {
@@ -113,7 +171,7 @@ fn parse_timeout(program: &str, value: &str) -> Result<u64> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} pr checks [-h] [--repo REPO] [--failed-only] [--required] [--failed-diagnostics] [--include-failed-logs] [--timeout SECONDS] [--quiet] target"
+        "usage: {program} pr checks [-h] [--repo REPO] [--failed-only] [--required] [--failed-diagnostics] [--include-failed-logs] [--timeout SECONDS] [--quiet] [--wait --head SHA] [--wait-timeout SECONDS] target"
     )
 }
 
@@ -123,7 +181,7 @@ pub(super) fn argument_error(program: &str, message: &str) -> Exit {
 
 fn print_help(program: &str) -> Result<()> {
     let text = format!(
-        "{}\n\npositional arguments:\n  target                 PR number or GitHub pull request URL\n\noptions:\n  -h, --help             show this help message and exit\n  --repo REPO            OWNER/REPO; inferred from cwd when omitted\n  --failed-only          return the check summary and failed checks only\n  --required             only return required checks\n  --failed-diagnostics   include annotations for failed checks\n  --include-failed-logs  include annotations and bounded logs for failed checks\n  --timeout SECONDS      diagnostic timeout (default: 90)\n  --quiet                suppress diagnostic progress\n",
+        "{}\n\npositional arguments:\n  target                 PR number or GitHub pull request URL\n\noptions:\n  -h, --help             show this help message and exit\n  --repo REPO            OWNER/REPO; inferred from cwd when omitted\n  --failed-only          return the check summary and failed checks only\n  --required             only return required checks\n  --failed-diagnostics   include annotations for failed checks\n  --include-failed-logs  include annotations and bounded logs for failed checks\n  --timeout SECONDS      diagnostic timeout (default: 90)\n  --quiet                suppress diagnostic progress\n  --wait                 wait for checks on a fixed head\n  --head SHA             expected full head SHA (required with --wait)\n  --wait-timeout SECONDS wait timeout (default: 600)\n",
         usage(program)
     );
     super::super::write_stdout(&text)
@@ -159,6 +217,7 @@ mod tests {
                 RootAction::Pr(Action::Checks {
                     required,
                     diagnostics,
+                    ..
                 }),
             target,
             repo,

@@ -10,13 +10,14 @@ mod reviews;
 use serde_json::{Map, Value};
 
 use crate::error::{Exit, Result};
-use crate::model::CheckDiagnosticsOptions;
+use crate::model::{CheckDiagnosticsOptions, CheckWaitOptions};
 use crate::output;
 
 pub(super) enum Action {
     Checks {
         required: bool,
         diagnostics: CheckDiagnosticsOptions,
+        wait: Option<CheckWaitOptions>,
     },
     ForCommit {
         limit: usize,
@@ -119,7 +120,8 @@ pub(super) fn execute(
         Action::Checks {
             required,
             diagnostics,
-        } => checks::execute(&target, required, diagnostics)?,
+            wait,
+        } => checks::execute(&target, required, diagnostics, wait)?,
         Action::ForCommit { .. } => unreachable!("for-commit returns before resolving a PR target"),
         Action::Comments {
             include_details,

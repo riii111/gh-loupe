@@ -55,6 +55,7 @@ gh-loupe pr review-threads "$PR"
 gh-loupe pr review-thread "$PR" REVIEW_THREAD_ID
 gh-loupe pr checks --failed-only "$PR"
 gh-loupe pr checks --failed-only --failed-diagnostics "$PR"
+gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
 ```
 
 主なcommandは次のとおりです。全commandとoptionは`gh-loupe --help`で確認できます。

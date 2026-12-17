@@ -3,12 +3,13 @@ mod diagnostics;
 mod validation;
 
 use std::cmp::Ordering;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
 use crate::error::{Exit, Result};
 use crate::github;
-use crate::model::{CheckDiagnosticsOptions, CheckSelection, Target};
+use crate::model::{CheckDiagnosticsOptions, CheckSelection, CheckWaitOptions, Target};
 
 use self::diagnostics::{collect_diagnostics, diagnostic_deadline};
 use self::validation::{validate_check, validate_check_contexts};
@@ -155,6 +156,128 @@ fn compare_checks(left: &Check, right: &Check) -> Ordering {
         .then_with(|| left.check_run_id.cmp(&right.check_run_id))
 }
 
+pub fn wait(
+    target: &Target,
+    required: bool,
+    options: CheckDiagnosticsOptions,
+    wait: CheckWaitOptions,
+) -> Result<Value> {
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(wait.timeout_seconds))
+        .ok_or_else(|| Exit::message("invalid wait deadline"))?;
+    let timeout_message = format!(
+        "check wait timed out after {} seconds",
+        wait.timeout_seconds
+    );
+    let (head, mut checks, failed, required_confirmed) = poll_checks(
+        &wait.head,
+        required,
+        || github::graphql::wait_check_contexts(target, deadline, &timeout_message, &wait.head),
+        || Instant::now() >= deadline,
+        || {
+            std::thread::sleep(
+                Duration::from_secs(10).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        },
+    )?;
+    if options.failed_diagnostics || options.include_failed_logs {
+        let diagnostic_deadline = diagnostic_deadline(options.timeout_seconds)
+            .ok_or_else(|| Exit::message("invalid diagnostic deadline"))?;
+        let diagnostic_message = format!(
+            "failed check diagnostics timed out after {} seconds",
+            options.timeout_seconds
+        );
+        let mut quiet_options = options;
+        quiet_options.quiet = true;
+        collect_diagnostics(
+            target,
+            &mut checks,
+            quiet_options,
+            &head,
+            diagnostic_deadline,
+            &diagnostic_message,
+        )?;
+        let (current_head, _, _) = github::graphql::wait_check_contexts(
+            target,
+            diagnostic_deadline,
+            &diagnostic_message,
+            &wait.head,
+        )?;
+        if current_head != wait.head {
+            return Err(wait_exit("headChanged", &wait.head, Some(&current_head), 4));
+        }
+    }
+    let mut data = format_checks(checks, options.selection);
+    let status = if failed {
+        "failed"
+    } else if required && !required_confirmed {
+        "unconfirmed"
+    } else {
+        "passed"
+    };
+    if let Some(object) = data.as_object_mut() {
+        object.insert("head".to_owned(), Value::String(head));
+        object.insert("status".to_owned(), Value::String(status.to_owned()));
+        object.insert(
+            "requiredStatus".to_owned(),
+            Value::String(
+                if required_confirmed {
+                    "confirmed"
+                } else {
+                    "unconfirmed"
+                }
+                .to_owned(),
+            ),
+        );
+    }
+    if failed || status == "unconfirmed" {
+        return Err(Exit {
+            message: serde_json::json!({"schemaVersion": 1, "data": data}).to_string(),
+            code: if failed { 3 } else { 6 },
+        });
+    }
+    Ok(data)
+}
+
+fn poll_checks(
+    expected: &str,
+    required: bool,
+    mut fetch: impl FnMut() -> Result<(String, Vec<Value>, String)>,
+    mut expired: impl FnMut() -> bool,
+    mut pause: impl FnMut(),
+) -> Result<(String, Vec<Check>, bool, bool)> {
+    loop {
+        if expired() {
+            return Err(wait_exit("timeout", expected, None, 5));
+        }
+        let (head, contexts, merge_state) = match fetch() {
+            Ok(snapshot) => snapshot,
+            Err(_) if expired() => return Err(wait_exit("timeout", expected, None, 5)),
+            Err(error) => return Err(error),
+        };
+        if head != expected {
+            return Err(wait_exit("headChanged", expected, Some(&head), 4));
+        }
+        let mut checks = validate_check_contexts(&contexts, required)?;
+        checks.sort_by(compare_checks);
+        let failed = checks
+            .iter()
+            .any(|check| matches!(check.bucket, CheckBucket::Fail | CheckBucket::Cancel));
+        let pending = checks.is_empty()
+            || checks
+                .iter()
+                .any(|check| check.bucket == CheckBucket::Pending);
+        if failed || !pending {
+            return Ok((head, checks, failed, merge_state == "CLEAN"));
+        }
+        pause();
+    }
+}
+
+fn wait_exit(status: &str, expected: &str, actual: Option<&str>, code: i32) -> Exit {
+    Exit { message: serde_json::json!({"schemaVersion": 1, "data": {"status": status, "head": expected, "actualHead": actual}}).to_string(), code }
+}
+
 pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions) -> Result<Value> {
     let diagnostics_requested = options.failed_diagnostics || options.include_failed_logs;
     let timeout_message = format!(
@@ -168,7 +291,7 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         ),
         code: 2,
     })?;
-    let mut checks = if diagnostics_requested {
+    let checks = if diagnostics_requested {
         let (head_oid, contexts) =
             github::graphql::pull_request_check_contexts(target, deadline, &timeout_message)?;
         let mut checks = validate_check_contexts(&contexts, required)?;
@@ -195,7 +318,11 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         checks
     };
 
-    let failed_only = matches!(options.selection, CheckSelection::FailedOnly);
+    Ok(format_checks(checks, options.selection))
+}
+
+fn format_checks(mut checks: Vec<Check>, selection: CheckSelection) -> Value {
+    let failed_only = matches!(selection, CheckSelection::FailedOnly);
     let summary = failed_only.then(|| summarize_checks(&checks));
     if failed_only {
         checks.retain(|check| matches!(check.bucket, CheckBucket::Fail | CheckBucket::Cancel));
@@ -209,7 +336,7 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         "checks".to_owned(),
         Value::Array(checks.into_iter().map(Check::into_value).collect()),
     );
-    Ok(Value::Object(result))
+    Value::Object(result)
 }
 
 fn summarize_checks(checks: &[Check]) -> Value {
@@ -294,5 +421,132 @@ mod tests {
 
     fn bucket(state: &str) -> CheckBucket {
         CheckBucket::from_state(state).unwrap_or_else(|_| panic!("known check state: {state}"))
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+
+    fn context(state: &str, required: bool) -> Value {
+        json!({"__typename": "StatusContext", "context": "ci", "state": state, "isRequired": required, "targetUrl": null})
+    }
+
+    #[test]
+    fn pending_then_passed_returns_fixed_head() {
+        let mut snapshots = VecDeque::from([
+            (
+                "head".to_owned(),
+                vec![context("PENDING", true)],
+                "BLOCKED".to_owned(),
+            ),
+            (
+                "head".to_owned(),
+                vec![context("SUCCESS", true)],
+                "CLEAN".to_owned(),
+            ),
+        ]);
+        let mut pauses = 0;
+        let (head, checks, failed, confirmed) = poll_checks(
+            "head",
+            true,
+            || Ok(snapshots.pop_front().expect("snapshot")),
+            || false,
+            || pauses += 1,
+        )
+        .unwrap_or_else(|_| panic!("poll"));
+        assert_eq!(
+            (head.as_str(), checks.len(), failed, confirmed, pauses),
+            ("head", 1, false, true, 1)
+        );
+    }
+
+    #[test]
+    fn failed_check_is_reported() {
+        let (_, _, failed, _) = poll_checks(
+            "head",
+            true,
+            || {
+                Ok((
+                    "head".into(),
+                    vec![context("FAILURE", true)],
+                    "BLOCKED".into(),
+                ))
+            },
+            || false,
+            || {},
+        )
+        .unwrap_or_else(|_| panic!("poll"));
+        assert!(failed);
+    }
+
+    #[test]
+    fn changed_head_stops_before_using_checks() {
+        let error = poll_checks(
+            "head",
+            false,
+            || Ok(("other".into(), vec![], "CLEAN".into())),
+            || false,
+            || {},
+        )
+        .err()
+        .expect("head change");
+        assert_eq!(error.code, 4);
+        assert!(error.message.contains("headChanged"));
+    }
+
+    #[test]
+    fn missing_required_checks_time_out() {
+        for contexts in [vec![], vec![context("SUCCESS", false)]] {
+            let elapsed = Cell::new(false);
+            let error = poll_checks(
+                "head",
+                true,
+                || Ok(("head".into(), contexts.clone(), "BLOCKED".into())),
+                || elapsed.get(),
+                || elapsed.set(true),
+            )
+            .err()
+            .expect("timeout");
+            assert_eq!(error.code, 5);
+        }
+    }
+
+    #[test]
+    fn passing_checks_with_blocked_merge_are_unconfirmed() {
+        let (_, checks, failed, confirmed) = poll_checks(
+            "head",
+            true,
+            || {
+                Ok((
+                    "head".into(),
+                    vec![context("SUCCESS", true)],
+                    "BLOCKED".into(),
+                ))
+            },
+            || false,
+            || {},
+        )
+        .unwrap_or_else(|_| panic!("poll"));
+        assert_eq!(checks.len(), 1);
+        assert!(!failed);
+        assert!(!confirmed);
+    }
+
+    #[test]
+    fn fetch_error_is_preserved() {
+        let error = poll_checks(
+            "head",
+            false,
+            || Err(Exit::message("fetch failed")),
+            || false,
+            || {},
+        )
+        .err()
+        .expect("fetch error");
+        assert_eq!((error.code, error.message.as_str()), (1, "fetch failed"));
     }
 }
