@@ -12,7 +12,7 @@ repository = "https://github.com/riii111/gh-loupe"
 [workspace.dependencies]
 # When adding third-party dependencies, update `absolute-paths-allowed-crates` in clippy.toml.
 pulldown-cmark = { version = "0.13.4", default-features = false }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 
 [package]
 name = "gh-loupe"
