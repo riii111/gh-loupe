@@ -2,7 +2,7 @@
 
 set -Eeuo pipefail
 
-trap 'status=$?; printf "%s:%s: assertion failed (exit %s): %s\n" "${BASH_SOURCE[0]}" "$LINENO" "$status" "$BASH_COMMAND" >&2' ERR
+trap 'status=$?; printf "%s:%s: %sassertion failed (exit %s): %s\n" "${BASH_SOURCE[0]}" "$LINENO" "${name:+$name: }" "$status" "$BASH_COMMAND" >&2' ERR
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo_root/tests/assertions.sh"
@@ -379,12 +379,10 @@ for response in wrapper missing-total wrong-total wrong-incomplete invalid-item 
   assert_runtime_failure "search-$response" invalidResponse runtime \
     GH_TEST_SEARCH_RESPONSE="$response" -- search issues keyword --repo riii111/dotfiles
 done
-assert_runtime_failure search-pr-marker invalidResponse runtime \
-  GH_TEST_SEARCH_RESPONSE=pr-marker -- search prs keyword --repo riii111/dotfiles
-assert_runtime_failure search-missing-draft invalidResponse runtime \
-  GH_TEST_SEARCH_RESPONSE=missing-draft -- search prs keyword --repo riii111/dotfiles
-assert_runtime_failure search-wrong-draft invalidResponse runtime \
-  GH_TEST_SEARCH_RESPONSE=wrong-draft -- search prs keyword --repo riii111/dotfiles
+for response in pr-marker missing-draft wrong-draft; do
+  assert_runtime_failure "search-$response" invalidResponse runtime \
+    GH_TEST_SEARCH_RESPONSE="$response" -- search prs keyword --repo riii111/dotfiles
+done
 assert_runtime_failure search-invalid-json invalidResponse runtime \
   GH_TEST_SEARCH_RESPONSE=invalid-json -- search issues keyword --repo riii111/dotfiles
 assert_runtime_failure search-failure githubCli runtime \
@@ -634,10 +632,6 @@ assert_runtime_failure issue-gh-failure githubCli issue \
   GH_TEST_FAILURE=1 -- issue overview 42 --repo riii111/dotfiles
 assert_runtime_failure issue-invalid-json invalidResponse issue \
   GH_TEST_INVALID_JSON=1 -- issue overview 42 --repo riii111/dotfiles
-assert_runtime_failure issue-invalid-page invalidResponse issue \
-  GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
-assert_runtime_failure issue-invalid-item invalidResponse issue \
-  GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
 assert_runtime_failure issue-malformed invalidResponse issue \
   GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
 assert_runtime_failure issue-pr-target invalidResponse issue \
@@ -646,10 +640,6 @@ grep -F 'use the pr commands' "$tmpdir/issue-pr-target.issue.stderr" >/dev/null
 assert_runtime_failure issue-null-pr-target invalidResponse issue \
   GH_TEST_ISSUE_RESPONSE=null-pr-marker -- issue overview 42 --repo riii111/dotfiles
 grep -F 'use the pr commands' "$tmpdir/issue-null-pr-target.issue.stderr" >/dev/null
-assert_runtime_failure issue-comments-missing-field invalidResponse issue \
-  GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-wrong-type invalidResponse issue \
-  GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
 assert_runtime_failure issue-missing-repository-metadata invalidResponse issue \
   GH_TEST_REPO_METADATA_MISSING=1 -- issue overview 42
 assert_overview_runtime_error overview-stdin-failure githubCli false \
@@ -658,8 +648,6 @@ assert_runtime_failure issue-nonzero-valid-json githubCli issue \
   GH_TEST_NONZERO_VALID_JSON=1 -- issue overview 42 --repo riii111/dotfiles
 assert_runtime_failure issue-rate-limit-resource githubCli issue \
   GH_TEST_RATE_LIMIT_RESOURCE=1 -- issue overview 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-page-failure invalidResponse issue \
-  GH_TEST_ISSUE_RESPONSE=malformed -- issue overview 42 --repo riii111/dotfiles
 
 if env PATH="$tmpdir/missing-gh" "$tmpdir/rust/gh-loupe" issue overview 42 --repo riii111/dotfiles \
   >"$tmpdir/issue-spawn.stdout" 2>"$tmpdir/issue-spawn.stderr"; then
@@ -741,14 +729,10 @@ assert_runtime_failure issue-comments-pr-marker invalidResponse issue \
 grep -F 'use the pr commands' "$tmpdir/issue-comments-pr-marker.issue.stderr" >/dev/null
 assert_runtime_failure issue-comments-null-pr-marker invalidResponse issue \
   GH_TEST_ISSUE_RESPONSE=null-pr-marker -- issue comments 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-invalid-page invalidResponse issue \
-  GH_TEST_ISSUE_COMMENTS=invalid-page -- issue comments 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-invalid-item invalidResponse issue \
-  GH_TEST_ISSUE_COMMENTS=invalid-item -- issue comments 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-missing-field invalidResponse issue \
-  GH_TEST_ISSUE_COMMENTS=missing-field -- issue comments 42 --repo riii111/dotfiles
-assert_runtime_failure issue-comments-wrong-type invalidResponse issue \
-  GH_TEST_ISSUE_COMMENTS=wrong-type -- issue comments 42 --repo riii111/dotfiles
+for response in invalid-page invalid-item missing-field wrong-type; do
+  assert_runtime_failure "issue-comments-$response" invalidResponse issue \
+    GH_TEST_ISSUE_COMMENTS="$response" -- issue comments 42 --repo riii111/dotfiles
+done
 assert_runtime_failure issue-comments-page-failure githubCli issue \
   GH_TEST_ISSUE_COMMENTS_FAILURE=1 -- issue comments 42 --repo riii111/dotfiles
 
@@ -808,18 +792,10 @@ run_cli issue-relations-empty GH_TEST_RELATIONS_RESPONSE=empty -- \
   issue relations 42 --repo riii111/dotfiles --limit 1
 assert_json '.data.parent == null and .data.subIssues == {"items":[],"totalCount":0,"truncated":false} and .data.blockedBy.items == [] and .data.blocking.items == []' \
   "$tmpdir/issue-relations-empty.stdout" >/dev/null
-assert_runtime_failure issue-relations-wrong-repo invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=wrong-repo -- issue relations 42 --repo riii111/dotfiles
-assert_runtime_failure issue-relations-wrong-issue invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=wrong-issue -- issue relations 42 --repo riii111/dotfiles
-assert_runtime_failure issue-relations-missing invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=missing -- issue relations 42 --repo riii111/dotfiles
-assert_runtime_failure issue-relations-wrong-type invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=wrong-type -- issue relations 42 --repo riii111/dotfiles
-assert_runtime_failure issue-relations-wrong-state-reason invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=wrong-state-reason -- issue relations 42 --repo riii111/dotfiles
-assert_runtime_failure issue-relations-wrong-assignees invalidResponse runtime \
-  GH_TEST_RELATIONS_RESPONSE=wrong-assignees -- issue relations 42 --repo riii111/dotfiles
+for response in wrong-repo wrong-issue missing wrong-type wrong-state-reason wrong-assignees; do
+  assert_runtime_failure "issue-relations-$response" invalidResponse runtime \
+    GH_TEST_RELATIONS_RESPONSE="$response" -- issue relations 42 --repo riii111/dotfiles
+done
 assert_runtime_failure issue-relations-graphql-error authorization runtime \
   GH_TEST_RELATIONS_GRAPHQL_ERROR=1 -- issue relations 42 --repo riii111/dotfiles
 
@@ -904,25 +880,13 @@ assert_json '
   .data.pullRequest.mergeStateStatus == null
 ' "$tmpdir/overview-null-fields.overview.stdout" >/dev/null
 
-run_overview overview-no-required GH_OVERVIEW_CHECKS=empty -- pr overview 42 --repo riii111/dotfiles
-assert_json '.data.checks == {
-  "required": 0,
-  "passed": 0,
-  "pending": 0,
-  "failed": 0,
-  "all": {"total": 7, "passed": 3, "pending": 2, "failed": 2}
-}' \
-  "$tmpdir/overview-no-required.overview.stdout" >/dev/null
-
-run_overview overview-no-required-cli GH_OVERVIEW_CHECKS=no-required -- pr overview 42 --repo riii111/dotfiles
-assert_json '.data.checks == {
-  "required": 0,
-  "passed": 0,
-  "pending": 0,
-  "failed": 0,
-  "all": {"total": 7, "passed": 3, "pending": 2, "failed": 2}
-}' \
-  "$tmpdir/overview-no-required-cli.overview.stdout" >/dev/null
+for response in empty no-required; do
+  run_overview "overview-$response" GH_OVERVIEW_CHECKS="$response" -- pr overview 42 --repo riii111/dotfiles
+  assert_json '.data.checks == {
+    "required": 0, "passed": 0, "pending": 0, "failed": 0,
+    "all": {"total": 7, "passed": 3, "pending": 2, "failed": 2}
+  }' "$tmpdir/overview-$response.overview.stdout" >/dev/null
+done
 
 run_overview overview-empty-all GH_OVERVIEW_ALL_CHECKS=no-checks -- pr overview 42 --repo riii111/dotfiles
 assert_json '.data.checks.all == {"total": 0, "passed": 0, "pending": 0, "failed": 0}' \
@@ -1078,7 +1042,7 @@ assert_json '
 ' "$tmpdir/comments-limit.comments.stdout" >/dev/null
 
 run_comments comments-since GH_PR_COMMENTS=success -- \
-  pr comments 42 --repo riii111/dotfiles --since 2026-01-01T01:30:00Z
+  pr comments 42 --repo riii111/dotfiles --since 2026-01-01T01:00:00Z
 assert_json '
   (.data | keys == ["comments","totalCount","truncated"]) and
   [.data.comments[].id] == ["IC_a","IC_z"] and
@@ -1119,14 +1083,10 @@ test "$(sed -n '2p' "$calls_file")" = \
   'api --method GET --paginate --slurp repos/riii111/dotfiles/issues/42/comments?per_page=100'
 test "$(wc -l <"$calls_file")" -eq 2
 
-assert_runtime_failure comments-invalid-page invalidResponse comments \
-  GH_PR_COMMENTS=invalid-page -- pr comments 42 --repo riii111/dotfiles
-assert_runtime_failure comments-invalid-item invalidResponse comments \
-  GH_PR_COMMENTS=invalid-item -- pr comments 42 --repo riii111/dotfiles
-assert_runtime_failure comments-missing-field invalidResponse comments \
-  GH_PR_COMMENTS=missing-field -- pr comments 42 --repo riii111/dotfiles
-assert_runtime_failure comments-wrong-type invalidResponse comments \
-  GH_PR_COMMENTS=wrong-type -- pr comments 42 --repo riii111/dotfiles
+for response in invalid-page invalid-item missing-field wrong-type; do
+  assert_runtime_failure "comments-$response" invalidResponse comments \
+    GH_PR_COMMENTS="$response" -- pr comments 42 --repo riii111/dotfiles
+done
 assert_runtime_failure comments-page-failure network comments \
   GH_PR_COMMENTS_FAILURE=1 -- pr comments 42 --repo riii111/dotfiles
 assert_runtime_failure comments-repo-auth authentication comments \

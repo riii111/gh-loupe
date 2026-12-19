@@ -29,7 +29,7 @@ export FIXTURE="$repo_root/tests/fixtures/data/gh-diagnostics/no-failures.json"
 export COUNT_FILE="$tmpdir/count"
 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 MODE=passed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head" --required >"$tmpdir/out" 2>"$tmpdir/err"
-assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and (.data.checks | length == 1)' "$tmpdir/out" >/dev/null
+assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and .data.requiredStatus == "confirmed" and (.data.checks | length == 1)' "$tmpdir/out" >/dev/null
 test ! -s "$tmpdir/err"
 MODE=passed "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head current >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.status == "passed" and .data.head == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' "$tmpdir/out" >/dev/null

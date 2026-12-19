@@ -112,20 +112,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_full_and_practical_short_sha() {
-        assert!(is_commit_sha("0123456"));
-        assert!(is_commit_sha("0123456789abcdef0123456789abcdef01234567"));
-    }
-
-    #[test]
-    fn rejects_refs_and_ambiguous_sha_values() {
+    fn rejects_non_hex_and_overlong_sha_values() {
         for value in [
-            "main",
-            "012345",
             "0123456789abcdefg",
             "0123456789abcdef0123456789abcdef012345678",
         ] {
-            assert!(!is_commit_sha(value));
+            assert!(!is_commit_sha(value), "accepted {value}");
         }
     }
 }

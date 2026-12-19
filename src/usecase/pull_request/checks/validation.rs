@@ -387,70 +387,43 @@ mod tests {
     }
 
     #[test]
-    fn unknown_check_run_status_fails_closed() {
-        let mut context = valid_check_run_context();
-        context["status"] = json!("BROKEN");
+    fn invalid_check_run_fields_fail_closed() {
+        for (status, conclusion) in [
+            ("BROKEN", Some("FAILURE")),
+            ("BROKEN", None),
+            ("COMPLETED", Some("UNKNOWN")),
+            ("IN_PROGRESS", Some("UNKNOWN")),
+        ] {
+            let mut context = valid_check_run_context();
+            context["status"] = json!(status);
+            context["conclusion"] = json!(conclusion);
 
-        let Err(error) = validate_check_contexts(&[context], false) else {
-            panic!("unknown status must fail closed");
-        };
-
-        assert!(error.stderr_line().contains("\"kind\":\"invalidResponse\""));
+            assert_invalid_check_run(context);
+        }
     }
 
     #[test]
-    fn missing_check_run_status_fails_closed() {
-        let mut context = valid_check_run_context();
-        context
-            .as_object_mut()
-            .expect("context object")
-            .remove("status");
+    fn missing_check_run_fields_fail_closed() {
+        for field in ["status", "conclusion"] {
+            let mut context = valid_check_run_context();
+            context
+                .as_object_mut()
+                .expect("context object")
+                .remove(field);
 
-        let Err(error) = validate_check_contexts(&[context], false) else {
-            panic!("missing status must fail closed");
-        };
-
-        assert!(error.stderr_line().contains("\"kind\":\"invalidResponse\""));
+            assert_invalid_check_run(context);
+        }
     }
 
-    #[test]
-    fn missing_completed_check_run_conclusion_fails_closed() {
-        let mut context = valid_check_run_context();
-        context
-            .as_object_mut()
-            .expect("context object")
-            .remove("conclusion");
-
-        let Err(error) = validate_check_contexts(&[context], false) else {
-            panic!("missing conclusion must fail closed");
+    fn assert_invalid_check_run(context: Value) {
+        let Err(error) = validate_check_contexts(std::slice::from_ref(&context), false) else {
+            panic!("accepted invalid check run: {context}");
         };
-
-        assert!(error.stderr_line().contains("\"kind\":\"invalidResponse\""));
-    }
-
-    #[test]
-    fn unknown_check_run_conclusion_fails_closed() {
-        let mut context = valid_check_run_context();
-        context["conclusion"] = json!("UNKNOWN");
-
-        let Err(error) = validate_check_contexts(&[context], false) else {
-            panic!("unknown conclusion must fail closed");
-        };
-
-        assert!(error.stderr_line().contains("\"kind\":\"invalidResponse\""));
-    }
-
-    #[test]
-    fn unknown_non_completed_check_run_conclusion_fails_closed() {
-        let mut context = valid_check_run_context();
-        context["status"] = json!("IN_PROGRESS");
-        context["conclusion"] = json!("UNKNOWN");
-
-        let Err(error) = validate_check_contexts(&[context], false) else {
-            panic!("unknown pending conclusion must fail closed");
-        };
-
-        assert!(error.stderr_line().contains("\"kind\":\"invalidResponse\""));
+        let stderr = error.stderr_line();
+        assert!(
+            stderr.contains("\"kind\":\"invalidResponse\""),
+            "{context}: {stderr}"
+        );
     }
 
     #[test]
