@@ -12,7 +12,7 @@ GitHubの定型的な読み取りには`gh-loupe`を使い、必要な情報だ�
 
 ## Version
 
-Required gh-loupe version: 0.13.2
+Required gh-loupe version: 0.13.3
 
 installerはSkillの`VERSION`、Cargo packageのversion、生成したbinaryの`gh-loupe --version`を照合する。binaryとSkillの互換性はinstallerが保証するため、セッション開始時や正常な取得の前に`gh-loupe --version`を実行しない。
 
@@ -22,7 +22,7 @@ installerはSkillの`VERSION`、Cargo packageのversion、生成したbinaryの`
 - 期待するfieldが応答にない。
 - `schemaVersion`がこのSkillで認識できない。
 
-versionが`0.13.2`以上なら、該当commandの入力・応答仕様を確認する。versionが古い、または取得できないなら、installerを再実行してbinaryとSkillを更新してからcommandを再試行する。
+versionが`0.13.3`以上なら、該当commandの入力・応答仕様を確認する。versionが古い、または取得できないなら、installerを再実行してbinaryとSkillを更新してからcommandを再試行する。
 
 ## Commands
 
