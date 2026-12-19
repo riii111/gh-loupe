@@ -257,6 +257,9 @@ fn check_contexts(
         head_oid = Some(current_oid.clone());
         let rollup = pagination::take_value_at(commit, &["statusCheckRollup"])?;
         if rollup.is_null() {
+            if cursor_tracker.cursor().is_some() {
+                return Err(invalid_graphql_response());
+            }
             return Ok((current_oid, contexts, merge_state));
         }
         let mut connection = pagination::take_value_at(rollup, &["contexts"])?;

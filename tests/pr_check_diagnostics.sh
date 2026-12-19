@@ -384,9 +384,9 @@ assert_json '
   [.data.checks[].name] == ["required-failure"]
 ' "$tmpdir/two-pages.json" >/dev/null
 
-for mode in pagination-repeat pagination-cycle pagination-missing pagination-empty pagination-wrong-type head-oid-changed; do
+for mode in pagination-repeat pagination-cycle pagination-missing pagination-empty pagination-wrong-type pagination-null-rollup head-oid-changed; do
   case "$mode" in
-    pagination-repeat) expected_calls=2 ;;
+    pagination-repeat|pagination-null-rollup) expected_calls=2 ;;
     pagination-cycle) expected_calls=3 ;;
     head-oid-changed) expected_calls=2 ;;
     *) expected_calls=1 ;;

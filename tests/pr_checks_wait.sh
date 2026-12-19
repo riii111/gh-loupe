@@ -9,6 +9,10 @@ cat > "$tmpdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+payload="$(cat)"
+if jq -e '.variables | has("cursor")' <<<"$payload" >/dev/null; then
+  jq -e '.query | contains("headRefOid") and contains("mergeStateStatus")' <<<"$payload" >/dev/null
+fi
 if [[ "$MODE" == fetch-error ]]; then
   printf 'network connection refused\n' >&2
   exit 1
@@ -21,7 +25,20 @@ state=SUCCESS
 if [[ "$MODE" == failed ]]; then state=FAILURE; fi
 merge_state=CLEAN
 if [[ "$MODE" == blocked ]]; then merge_state=BLOCKED; fi
-jq --arg head "$head" --arg state "$state" --arg merge_state "$merge_state" '.data.repository.pullRequest.headRefOid = $head | .data.repository.pullRequest.mergeStateStatus = $merge_state | .data.repository.pullRequest.commits.nodes[0].commit.oid = $head | .data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{"__typename":"StatusContext","context":"ci","isRequired":true,"state":$state,"targetUrl":null}]' "$FIXTURE"
+jq --arg head "$head" --arg state "$state" --arg merge_state "$merge_state" --argjson request "$payload" '
+  .data.repository.pullRequest |= (
+    .headRefOid = $head | .mergeStateStatus = $merge_state |
+    .commits.nodes[0].commit |= (
+      .oid = $head |
+      .statusCheckRollup |= (
+        .contexts.nodes = [{"__typename":"StatusContext","context":"ci","isRequired":true,"state":$state,"targetUrl":null}] |
+        if env.MODE != "missing-rollup" then .
+        elif $request.variables.cursor == "next" then null
+        else .contexts.pageInfo = {hasNextPage:true, endCursor:"next"}
+        end
+      )
+    )
+  )' "$FIXTURE"
 GH
 chmod +x "$tmpdir/bin/gh"
 export PATH="$tmpdir/bin:$PATH"
@@ -44,7 +61,7 @@ MODE=blocked "$GH_LOUPE_BIN" pr checks 42 --repo owner/repo --wait --head "$head
 test "$status" -eq 6
 test ! -s "$tmpdir/out"
 assert_json '.data.status == "unconfirmed" and .data.requiredStatus == "unconfirmed"' "$tmpdir/err" >/dev/null
-for entry in failed:3 changed:4 fetch-error:1; do
+for entry in failed:3 changed:4 fetch-error:1 missing-rollup:1; do
   mode="${entry%:*}"
   expected="${entry#*:}"
   status=0
@@ -55,6 +72,7 @@ for entry in failed:3 changed:4 fetch-error:1; do
     failed) assert_json '.data.status == "failed" and .data.checks[0].bucket == "fail"' "$tmpdir/err" >/dev/null ;;
     changed) assert_json '.data.status == "headChanged" and .data.actualHead == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' "$tmpdir/err" >/dev/null ;;
     fetch-error) assert_json '.error.kind == "network"' "$tmpdir/err" >/dev/null ;;
+    missing-rollup) assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' "$tmpdir/err" >/dev/null ;;
   esac
 done
 status=0

@@ -181,10 +181,18 @@ if [ "$1 $2" = "api graphql" ]; then
 {"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"$oid","statusCheckRollup":{"contexts":{"nodes":[],"pageInfo":$page_info}}}}]}}}}}
 JSON
       ;;
-    pagination-repeat|pagination-cycle|pagination-missing|pagination-empty|pagination-wrong-type)
+    pagination-repeat|pagination-cycle|pagination-missing|pagination-empty|pagination-wrong-type|pagination-null-rollup)
       cursor="$(jq -r '(.variables.cursor // "initial")' <<<"$payload")"
       case "${GH_DIAGNOSTICS_MODE}" in
         pagination-repeat) page_info='{"hasNextPage":true,"endCursor":"diagnostics-repeat-cursor"}' ;;
+        pagination-null-rollup)
+          if [ "$cursor" = next ]; then
+            jq '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup = null' \
+              "$GH_FIXTURE_DATA/no-failures.json"
+            exit 0
+          fi
+          page_info='{"hasNextPage":true,"endCursor":"next"}'
+          ;;
         pagination-cycle)
           case "$cursor" in
             initial) next_cursor=diagnostics-cycle-a ;;
