@@ -320,6 +320,15 @@ run_cli for-commit-help -- pr for-commit --help
 grep -F 'usage: gh-loupe pr for-commit [-h] [--repo REPO] [--limit N] sha' \
   "$tmpdir/for-commit-help.stdout" >/dev/null
 
+invalid_utf8=$'\xff\xfe'
+assert_argument_error_without_github invalid-target-encoding pr overview "$invalid_utf8"
+assert_argument_error_without_github invalid-option-encoding pr overview 42 --repo "$invalid_utf8"
+assert_argument_error_without_github invalid-query-encoding search issues "$invalid_utf8"
+grep -Fx 'gh-loupe: error: arguments must be valid UTF-8' "$tmpdir/invalid-query-encoding.stderr" >/dev/null
+
+(exec -a "$invalid_utf8" "$GH_LOUPE_BIN" --help) >"$tmpdir/invalid-program-help.stdout"
+cmp "$tmpdir/root-help.stdout" "$tmpdir/invalid-program-help.stdout"
+
 assert_argument_error_without_github search-missing-query search issues
 assert_argument_error_without_github search-empty-query search issues '' --repo riii111/dotfiles
 assert_argument_error_without_github search-invalid-repo search issues keyword --repo https://github.com/riii111/dotfiles
@@ -330,7 +339,7 @@ assert_argument_error_without_github search-abbreviated-limit search issues keyw
 
 search_calls_file="$tmpdir/search.calls"
 run_cli search-issues-default "GH_TEST_CALLS_FILE=$search_calls_file" -- \
-  search issues keyword --repo riii111/dotfiles
+  search issues 検索 --repo riii111/dotfiles
 assert_json '
   .schemaVersion == 1 and
   (.data | keys == ["incompleteResults","issues","repository","totalCount","truncated"]) and
@@ -341,7 +350,7 @@ assert_json '
   ([.. | objects | keys[]] | any(. == "body" or . == "labels" or . == "comments" or . == "pull_request") | not) and
   .data.totalCount == 2 and .data.truncated == false and .data.incompleteResults == false
 ' "$tmpdir/search-issues-default.stdout" >/dev/null
-grep -Fx 'api --method GET search/issues?q=keyword%20repo%3Ariii111%2Fdotfiles%20is%3Aissue&per_page=21' \
+grep -Fx 'api --method GET search/issues?q=%E6%A4%9C%E7%B4%A2%20repo%3Ariii111%2Fdotfiles%20is%3Aissue&per_page=21' \
   "$search_calls_file" >/dev/null
 
 run_cli search-prs-default -- search prs keyword --repo riii111/dotfiles
