@@ -325,34 +325,41 @@ impl Progress {
         let thread_state = Arc::clone(&state);
         let progress_thread = thread::spawn(move || {
             let started = Instant::now();
-            let (lock, wake) = &*thread_state;
-            let mut finished = lock.lock().expect("lock diagnostic progress");
-            loop {
-                let (next_finished, timeout) = wake
-                    .wait_timeout(finished, interval)
-                    .expect("wait for diagnostic progress");
-                finished = next_finished;
-                if *finished {
-                    break;
+            Self::report_until_finished(&thread_state, interval, || {
+                let done = thread_completed.load(Ordering::Relaxed);
+                let elapsed = started.elapsed().as_secs();
+                writeln!(
+                    io::stderr(),
+                    "gh-loupe: diagnostics {done}/{total} complete; {elapsed}s elapsed"
+                )
+                .ok();
+                if let Some(sender) = &report_sender {
+                    sender.send(done).ok();
                 }
-                if timeout.timed_out() {
-                    let done = thread_completed.load(Ordering::Relaxed);
-                    let elapsed = started.elapsed().as_secs();
-                    writeln!(
-                        io::stderr(),
-                        "gh-loupe: diagnostics {done}/{total} complete; {elapsed}s elapsed"
-                    )
-                    .ok();
-                    if let Some(sender) = &report_sender {
-                        sender.send(done).ok();
-                    }
-                }
-            }
+            });
         });
         Self {
             completed,
             state,
             thread: Some(progress_thread),
+        }
+    }
+
+    fn report_until_finished(
+        state: &(Mutex<bool>, Condvar),
+        interval: Duration,
+        mut report: impl FnMut(),
+    ) {
+        let (lock, wake) = state;
+        let mut finished = lock.lock().expect("lock diagnostic progress");
+        loop {
+            (finished, _) = wake
+                .wait_timeout_while(finished, interval, |finished| !*finished)
+                .expect("wait for diagnostic progress");
+            if *finished {
+                break;
+            }
+            report();
         }
     }
 
@@ -364,8 +371,11 @@ impl Progress {
 impl Drop for Progress {
     fn drop(&mut self) {
         let (lock, wake) = &*self.state;
-        *lock.lock().expect("lock diagnostic progress") = true;
-        wake.notify_one();
+        {
+            let mut finished = lock.lock().expect("lock diagnostic progress");
+            *finished = true;
+            wake.notify_one();
+        }
         if let Some(progress_thread) = self.thread.take() {
             progress_thread.join().expect("join diagnostic progress");
         }
@@ -392,6 +402,34 @@ mod tests {
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), Some(0));
         stop.store(true, Ordering::Release);
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), None);
+    }
+
+    #[test]
+    fn progress_stops_without_waiting_when_notified_before_first_wait() {
+        let state = Arc::new((Mutex::new(false), Condvar::new()));
+        let thread_state = Arc::clone(&state);
+        let reporter = thread::spawn(move || {
+            let (lock, wake) = &*thread_state;
+            // 起動順に依存せず通知の先行を再現するため、終了を確認してから表示ループに入る。
+            let (finished, _) = wake
+                .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(1), |done| !*done)
+                .unwrap();
+            assert!(*finished);
+            drop(finished);
+            Progress::report_until_finished(&thread_state, Duration::from_secs(1), || {
+                panic!("unexpected progress after shutdown");
+            });
+        });
+        let progress = Progress {
+            completed: Arc::new(AtomicUsize::new(0)),
+            state,
+            thread: Some(reporter),
+        };
+
+        let started = Instant::now();
+        drop(progress);
+
+        assert!(started.elapsed() < Duration::from_millis(250));
     }
 
     #[test]
