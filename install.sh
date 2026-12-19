@@ -63,17 +63,68 @@ skill_version=$(sed -n '1p' "$skill_source/VERSION")
   exit 1
 }
 
-mkdir -p "$binary_root/bin" "$skill_root"
-binary_root=$(CDPATH='' cd -- "$binary_root" && pwd -P)
-skill_root=$(CDPATH='' cd -- "$skill_root" && pwd -P)
-binary_destination="$binary_root/bin/gh-loupe"
-skill_destination="$skill_root/gh-loupe"
+physical_directory() {
+  local path=$1 part
+  local -a parts
+  [[ -n "$path" && "$path" != *$'\n'* ]] || { printf 'error: invalid directory: %s\n' "$path" >&2; return 1; }
+  IFS=/ read -r -a parts <<< "$path"
+  if [[ "$path" == /* ]]; then
+    path=/
+  else
+    cd -P .
+    path=$PWD
+  fi
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ''|.) continue ;;
+      ..) path=${path%/*} ;;
+      *)
+        path="${path%/}/$part"
+        if [[ -e "$path" || -L "$path" ]]; then
+          cd -P -- "$path"
+          path=$PWD
+        fi
+        ;;
+    esac
+  done
+  [[ "$path" != *$'\n'* ]] || { printf 'error: invalid directory: %s\n' "$path" >&2; return 1; }
+  printf '%s\n' "${path:-/}"
+}
+
+is_installed_skill() {
+  [[ -f "$1" && ! -L "$1" ]] && awk '
+    NR == 1 { if ($0 != "---") exit 1; next }
+    /^---$/ { closed = 1; exit }
+    /^name:/ { names++; matches = ($0 ~ /^name:[[:blank:]]+gh-loupe[[:blank:]]*$/) }
+    END { exit !(closed && names == 1 && matches) }
+  ' "$1"
+}
+
+binary_root=$(physical_directory "$binary_root")
+binary_dir=$(physical_directory "${binary_root%/}/bin")
+skill_root=$(physical_directory "$skill_root")
+binary_destination="${binary_dir%/}/gh-loupe"
+skill_destination="${skill_root%/}/gh-loupe"
+
+if [[ "$repository/" == "$skill_destination/"* || "$skill_destination/" == "$repository/"* ]]; then
+  printf 'error: Skill destination %s overlaps repository %s\n' "$skill_destination" "$repository" >&2
+  exit 1
+fi
+if [[ "$binary_destination/" == "$skill_destination/"* || "$skill_destination/" == "$binary_destination/"* ]]; then
+  printf 'error: Skill destination %s overlaps binary destination %s\n' "$skill_destination" "$binary_destination" >&2
+  exit 1
+fi
+if [[ -e "$skill_destination" && ! -L "$skill_destination" ]] && ! is_installed_skill "$skill_destination/SKILL.md"; then
+  printf 'error: cannot replace %s with %s: unrecognized Skill\n' "$skill_destination" "$skill_source" >&2
+  exit 1
+fi
 
 if [[ -d "$binary_destination" ]]; then
   printf 'error: binary destination is a directory: %s\n' "$binary_destination" >&2
   exit 1
 fi
 
+mkdir -p -- "$binary_dir" "$skill_root"
 printf 'Binary destination: %s\n' "$binary_destination"
 printf 'Skill destination: %s\n' "$skill_destination"
 
@@ -107,7 +158,7 @@ cleanup() {
 trap cleanup EXIT
 
 cargo_work=$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-cargo.XXXXXX")
-binary_work=$(mktemp -d "$binary_root/bin/.gh-loupe.install.XXXXXX")
+binary_work=$(mktemp -d "$binary_dir/.gh-loupe.install.XXXXXX")
 skill_work=$(mktemp -d "$skill_root/.gh-loupe.install.XXXXXX")
 
 cargo_command=${CARGO:-cargo}
