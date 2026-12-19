@@ -21,14 +21,14 @@ where
 pub(super) fn json_runtime_or_empty<I, S>(
     args: I,
     payload: Option<&str>,
-    empty_error_prefix: &str,
+    is_empty_error: impl Fn(&str) -> bool,
 ) -> Result<Value>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
     let output = json_output(args, payload)?;
-    parse_runtime_json_or_empty(output, empty_error_prefix)
+    parse_runtime_json_or_empty(output, is_empty_error)
 }
 
 pub(super) fn json_runtime_with_deadline<I, S>(
@@ -113,7 +113,10 @@ fn parse_runtime_json(output: ProcessOutput) -> Result<Value> {
     }
 }
 
-fn parse_runtime_json_or_empty(output: ProcessOutput, empty_error_prefix: &str) -> Result<Value> {
+fn parse_runtime_json_or_empty(
+    output: ProcessOutput,
+    is_empty_error: impl Fn(&str) -> bool,
+) -> Result<Value> {
     let code = output.status.code();
     if !output.status.success() && !matches!(code, Some(1 | 8)) {
         return Err(runtime_cli_failure(code, &output.stderr));
@@ -123,9 +126,7 @@ fn parse_runtime_json_or_empty(output: ProcessOutput, empty_error_prefix: &str) 
         Err(_error)
             if code == Some(1)
                 && output.stdout.is_empty()
-                && String::from_utf8_lossy(&output.stderr)
-                    .trim()
-                    .starts_with(empty_error_prefix) =>
+                && is_empty_error(String::from_utf8_lossy(&output.stderr).trim()) =>
         {
             Ok(Value::Array(Vec::new()))
         }

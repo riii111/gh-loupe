@@ -888,9 +888,15 @@ for response in empty no-required; do
   }' "$tmpdir/overview-$response.overview.stdout" >/dev/null
 done
 
-run_overview overview-empty-all GH_OVERVIEW_ALL_CHECKS=no-checks -- pr overview 42 --repo riii111/dotfiles
-assert_json '.data.checks.all == {"total": 0, "passed": 0, "pending": 0, "failed": 0}' \
-  "$tmpdir/overview-empty-all.overview.stdout" >/dev/null
+run_overview overview-empty-all GH_OVERVIEW_ALL_CHECKS=no-checks GH_OVERVIEW_CHECKS=no-checks -- \
+  pr overview 42 --repo riii111/dotfiles
+assert_json --slurpfile baseline "$tmpdir/overview-default.overview.stdout" '
+  .data.pullRequest == $baseline[0].data.pullRequest and
+  .data.checks == {
+    "required": 0, "passed": 0, "pending": 0, "failed": 0,
+    "all": {"total": 0, "passed": 0, "pending": 0, "failed": 0}
+  }
+' "$tmpdir/overview-empty-all.overview.stdout" >/dev/null
 
 assert_argument_error overview-abbreviated-option pr overview 42 --comp
 assert_argument_error overview-unknown-option pr overview 42 --include-resolved
