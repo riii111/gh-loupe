@@ -2,6 +2,23 @@
 
 All commands are read-only. `TARGET` is an Issue or pull request number, or its GitHub URL. A number uses the repository inferred from the current directory unless `--repo OWNER/REPO` is supplied.
 
+## Output and exit codes
+
+On success (exit 0), a read writes one line of JSON to stdout.
+`schemaVersion` identifies the output format (currently `1`), `observedAt` is the UTC time when gh-loupe prepared the result (RFC 3339), and `data` contains the command-specific result.
+
+On retrieval failure (exit 1), stdout is empty and stderr ends with a JSON object containing `schemaVersion` and `error`.
+
+| Field | Meaning |
+|---|---|
+| `error.kind` | One of `authentication`, `authorization`, `notFound`, `rateLimited`, `timeout`, `network`, `githubCli`, or `invalidResponse`. |
+| `error.message` | Description of the failure. |
+| `error.retryable` | Whether retrying the request may succeed. |
+| `error.retryAfterSeconds` | Suggested delay in seconds before retrying, or `null` when unavailable. |
+
+Argument errors (exit 2) leave stdout empty and print a plain-text error with usage information to stderr.
+[Pull request checks](#pull-request-checks) with `--wait` have additional outcomes (exits 3–6).
+
 ## Issue
 
 Issue commands require an explicit subcommand:
@@ -47,6 +64,30 @@ gh-loupe pr checks TARGET --wait --head SHA|current [--required] [--wait-timeout
 ```
 
 The default output has `data.checks` with the existing check metadata. `--failed-diagnostics` does not change that output to failed-only. With `--failed-only`, the output has `data.summary` and `data.checks`; `summary` contains `total`, `passed`, `pending`, and `failed` for all retrieved checks, while `checks` contains only `fail` and `cancel` buckets. `skipping` counts as `passed` and `cancel` counts as `failed`. `--required` applies to both the summary and returned checks. Zero failures is a successful result with `summary.failed` set to `0` and an empty `checks` array.
+
+### Failed check diagnostics
+
+`--failed-diagnostics` adds `annotations` to each `fail` or `cancel` entry in `data.checks`.
+Each annotation contains `path`, `startLine`, `endLine`, `annotationLevel`, nullable `title`, and `message`.
+The array is empty when there are no annotations or the check has no check run ID.
+
+`--include-failed-logs` includes the same annotations and adds `log` to those entries.
+`log` is `null` if the check has no check run ID, its link does not identify a GitHub Actions job in the target repository, or the job's check run or head SHA does not match.
+An API failure while fetching diagnostics fails the command.
+
+| Field | Meaning |
+|---|---|
+| `log.text` | Tail of the job log, limited to 200 lines and 64 KiB per check. |
+| `log.truncated` | Whether any bytes were omitted from the start of the log. |
+| `log.omittedLines` | Number of newline characters omitted. |
+| `log.omittedBytes` | Number of bytes omitted. |
+
+These limits do not redact sensitive information.
+
+`--timeout SECONDS` sets a shared deadline for diagnostics (default 90 seconds), including the initial check listing when running without `--wait`.
+Diagnostic progress goes to stderr. Use `--quiet` to suppress it.
+
+### Waiting for checks
 
 `--wait --head SHA` polls the pull request for the full 40-character head SHA. `--head current` first reads and fixes the PR head, then detects changes from that SHA; use an explicit SHA when validating a particular reviewed version. It returns `data.status`, `data.head`, and `data.requiredStatus` alongside the checks, and polls every 10 seconds. Empty checks and pending checks continue to wait. Without `--required`, `passed` means all observed checks passed; GitHub may schedule further checks after the response. `requiredStatus` is `confirmed` only when GitHub's merge state is `CLEAN`; otherwise it is `unconfirmed`. Draft status, missing approvals, conflicts, or other restrictions may prevent confirmation even when all required checks pass.
 

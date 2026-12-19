@@ -34,14 +34,23 @@ Agentを長時間動かしても、`gh-loupe`経由ではGitHubの更新操作�
 
 ## Install
 
-GitHub CLIで認証してから、installerを実行します。binaryとAgent向けSkillがまとめてインストールされます。
+Git、Rust、Cargo、GitHub CLI（`gh`）を用意し、`~/.cargo/bin` を `PATH` に含めてください。
+GitHub CLIで認証済みなら `gh auth login` は省略できます。
 
 ```bash
 gh auth login
 git clone https://github.com/riii111/gh-loupe.git
 cd gh-loupe
-./install.sh
 ```
+
+利用するエージェントに合わせて、次のコマンドを実行します。
+どちらも実行ファイルを既定で `~/.cargo/bin/gh-loupe` に配置します。
+**配置先に既存のSkillがある場合は、表のディレクトリごと置き換わります。**
+
+| エージェント | インストールコマンド | Skillの配置先 |
+|---|---|---|
+| Codex（既定） | `./install.sh` | `~/.codex/skills/gh-loupe` |
+| Claude Code | `./install.sh --skill-root ~/.claude/skills` | `~/.claude/skills/gh-loupe` |
 
 ## Usage
 
@@ -59,7 +68,7 @@ gh-loupe pr checks "$PR" --wait --head current
 gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
 ```
 
-主なcommandは次のとおりです。全commandとoptionは`gh-loupe --help`で確認できます。
+各コマンドのオプションは、`gh-loupe pr checks --help` のようにコマンドの末尾に `--help` を付けて確認できます。
 
 | Command | 取得内容 |
 |---|---|
@@ -76,4 +85,4 @@ gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
 | `issue relations` | Issueの親子・依存関係 |
 | `search issues` / `search prs` | repository内のIssue/PR検索 |
 
-詳細なcommand仕様とJSON schemaは[`docs/reference.md`](docs/reference.md)および各commandの`--help`を参照してください。
+各コマンドの仕様とJSONの出力形式は[`docs/reference.md`](docs/reference.md)を参照してください。
