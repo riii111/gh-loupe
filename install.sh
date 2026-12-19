@@ -38,7 +38,7 @@ while (($# > 0)); do
   esac
 done
 
-repository=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+repository=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && /bin/pwd -P)
 skill_source="$repository/skills/gh-loupe"
 [[ -f "$skill_source/SKILL.md" ]] || { printf '%s\n' 'error: bundled gh-loupe Skill is missing' >&2; exit 1; }
 [[ -f "$skill_source/VERSION" ]] || { printf '%s\n' 'error: bundled gh-loupe Skill version is missing' >&2; exit 1; }
@@ -71,8 +71,7 @@ physical_directory() {
   if [[ "$path" == /* ]]; then
     path=/
   else
-    cd -P .
-    path=$PWD
+    path=$(/bin/pwd -P) || return 1
   fi
   for part in "${parts[@]}"; do
     case "$part" in
@@ -81,8 +80,8 @@ physical_directory() {
       *)
         path="${path%/}/$part"
         if [[ -e "$path" || -L "$path" ]]; then
-          cd -P -- "$path"
-          path=$PWD
+          cd -P -- "$path" || return 1
+          path=$(/bin/pwd -P) || return 1
         fi
         ;;
     esac
@@ -90,6 +89,24 @@ physical_directory() {
   [[ "$path" != *$'\n'* ]] || { printf 'error: invalid directory: %s\n' "$path" >&2; return 1; }
   printf '%s\n' "${path:-/}"
 }
+
+overlaps_skill() (
+  local ancestor=$skill_root alternate
+  # 未作成部分の大小文字を区別するかは、既存の親で確かめる。
+  while [[ -n "$ancestor" && "$ancestor" != / ]]; do
+    if [[ -d "$ancestor" ]]; then
+      alternate=$(printf '%s' "${ancestor##*/}" | LC_ALL=C tr 'a-zA-Z' 'A-Za-z')
+      if [[ "$alternate" != "${ancestor##*/}" ]]; then
+        if [[ "$ancestor" -ef "${ancestor%/*}/$alternate" ]]; then
+          shopt -s nocasematch
+        fi
+        break
+      fi
+    fi
+    ancestor=${ancestor%/*}
+  done
+  [[ "$1/" == "$skill_destination/"* || "$skill_destination/" == "$1/"* ]]
+)
 
 is_installed_skill() {
   [[ -f "$1" && ! -L "$1" ]] && awk '
@@ -106,11 +123,11 @@ skill_root=$(physical_directory "$skill_root")
 binary_destination="${binary_dir%/}/gh-loupe"
 skill_destination="${skill_root%/}/gh-loupe"
 
-if [[ "$repository/" == "$skill_destination/"* || "$skill_destination/" == "$repository/"* ]]; then
+if overlaps_skill "$repository"; then
   printf 'error: Skill destination %s overlaps repository %s\n' "$skill_destination" "$repository" >&2
   exit 1
 fi
-if [[ "$binary_destination/" == "$skill_destination/"* || "$skill_destination/" == "$binary_destination/"* ]]; then
+if overlaps_skill "$binary_destination"; then
   printf 'error: Skill destination %s overlaps binary destination %s\n' "$skill_destination" "$binary_destination" >&2
   exit 1
 fi
@@ -125,6 +142,15 @@ if [[ -d "$binary_destination" ]]; then
 fi
 
 mkdir -p -- "$binary_dir" "$skill_root"
+# 作成前の文字列比較で検出できない別表記に備え、実体でも確認する。
+ancestor=$binary_dir
+while [[ -n "$ancestor" ]]; do
+  if [[ "$ancestor" -ef "$skill_destination" || "$binary_dir" -ef "$skill_root" ]]; then
+    printf 'error: Skill destination %s overlaps binary destination %s\n' "$skill_destination" "$binary_destination" >&2
+    exit 1
+  fi
+  ancestor=${ancestor%/*}
+done
 printf 'Binary destination: %s\n' "$binary_destination"
 printf 'Skill destination: %s\n' "$skill_destination"
 

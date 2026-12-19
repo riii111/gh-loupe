@@ -141,6 +141,68 @@ fn overlapping_destinations_preserve_the_binary_before_build() {
 }
 
 #[test]
+fn invalid_install_directories_never_fall_back_to_the_parent() {
+    let temporary = TempDirectory::new("invalid directory");
+    let root = &temporary.0;
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let file = root.join("file");
+    let broken = root.join("broken");
+    fs::write(&file, "keep").unwrap();
+    symlink(root.join("absent"), &broken).unwrap();
+    let cargo = root.join("cargo");
+    write_executable(&cargo, "#!/bin/sh\nexit 42\n");
+
+    for invalid in [&file, &broken] {
+        for (binary, skill) in [
+            (invalid, &root.join("skills")),
+            (&root.join("binary"), invalid),
+        ] {
+            let output = installer(repository.join("install.sh"), binary, skill)
+                .current_dir(root)
+                .env("CARGO", &cargo)
+                .output()
+                .unwrap();
+
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert_eq!(output.stdout, b"");
+            assert!(String::from_utf8_lossy(&output.stderr).contains(&*invalid.to_string_lossy()));
+        }
+    }
+    assert_eq!(directory_entries(root).len(), 3);
+}
+
+#[test]
+fn case_variants_collide_only_on_case_insensitive_filesystems() {
+    let temporary = TempDirectory::new("case variants");
+    let root = temporary.0.canonicalize().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let skill = root.join("skillroot");
+    let parent = root.join("SkillRoot");
+    fs::create_dir(&parent).unwrap();
+    let binary = parent.join("gh-loupe");
+
+    if skill.exists() {
+        assert_rejected(repository, &binary, &skill, &binary.join("bin/gh-loupe"));
+        assert_rejected(
+            repository,
+            &parent.join("New/GH-LOUPE"),
+            &skill.join("new"),
+            &parent,
+        );
+        assert_no_installer_work(&parent);
+        assert_eq!(directory_entries(&parent), Vec::<PathBuf>::new());
+    } else {
+        let cargo = root.join("cargo");
+        write_executable(&cargo, "#!/bin/sh\nexit 42\n");
+        let output = installer(repository.join("install.sh"), &binary, &skill)
+            .env("CARGO", cargo)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(42), "{output:?}");
+    }
+}
+
+#[test]
 fn unrecognized_skill_preserves_existing_files_before_build() {
     let temporary = TempDirectory::new("unrelated");
     let root = temporary.0.canonicalize().unwrap();
