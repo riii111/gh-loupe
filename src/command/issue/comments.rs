@@ -41,24 +41,10 @@ where
                     limit = Some(parse_limit(&value, program)?);
                     return Ok(true);
                 }
-                if let Some(value) = super::super::exact_long_option_value(option, "--since") {
-                    since = Some(parse_since(value, program)?);
-                    return Ok(true);
-                }
-                if option == "--since" {
-                    let Some(value) = values.next() else {
-                        return Err(argument_error(
-                            program,
-                            "argument --since: expected one argument",
-                        ));
-                    };
-                    if value != "-" && value.starts_with('-') {
-                        return Err(argument_error(
-                            program,
-                            "argument --since: expected one argument",
-                        ));
-                    }
-                    since = Some(parse_since(&value, program)?);
+                if let Some(timestamp) = super::super::since::parse_option(option, values)
+                    .map_err(|message| argument_error(program, message))?
+                {
+                    since = Some(timestamp);
                     return Ok(true);
                 }
                 Ok(false)
@@ -96,7 +82,7 @@ pub(super) fn execute(
 
 fn print_help(program: &str) -> Result<()> {
     super::super::write_stdout(&format!(
-        "usage: {program} issue comments [-h] [--repo REPO] [--include-details] [--limit N] [--since TIMESTAMP] target\n\npositional arguments:\n  target              Issue number or GitHub issue URL\n\noptions:\n  -h, --help          show this help message and exit\n  --repo REPO         OWNER/REPO; inferred from cwd when omitted\n  --include-details   include folded <details> content (omitted by default)\n  --limit N           return the latest 1 through 100 comments\n  --since TIMESTAMP   return comments updated after TIMESTAMP\n\nIssue conversation comments are returned in chronological order.\n"
+        "usage: {program} issue comments [-h] [--repo REPO] [--include-details] [--limit N] [--since TIMESTAMP] target\n\npositional arguments:\n  target              Issue number or GitHub issue URL\n\noptions:\n  -h, --help          show this help message and exit\n  --repo REPO         OWNER/REPO; inferred from cwd when omitted\n  --include-details   include folded <details> content (omitted by default)\n  --limit N           return the latest 1 through 100 comments\n  --since TIMESTAMP   return comments updated after TIMESTAMP (YYYY-MM-DDTHH:MM:SS[.fraction] followed by Z or ±HH:MM)\n\nIssue conversation comments are returned in chronological order.\n"
     ))
 }
 
@@ -120,14 +106,4 @@ fn parse_limit(value: &str, program: &str) -> Result<usize> {
         ));
     }
     Ok(limit.expect("limit was validated"))
-}
-
-fn parse_since(value: &str, program: &str) -> Result<String> {
-    if value.is_empty() {
-        return Err(argument_error(
-            program,
-            "argument --since: must not be empty",
-        ));
-    }
-    Ok(value.to_owned())
 }

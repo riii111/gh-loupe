@@ -8,4 +8,5 @@ absolute-paths-allowed-crates = [
     "pulldown_cmark",
     "serde_json",
     "std",
+    "time",
 ]
