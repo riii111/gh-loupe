@@ -21,7 +21,7 @@ fn check_buckets(target: &Target, required: bool) -> Result<Value> {
     let checks = cli::json_runtime_or_empty(
         check_args(target, required, "bucket"),
         None,
-        empty_error_prefix(required),
+        empty_checks_error(required),
     )?;
     if !checks.is_array() {
         return Err(Exit::runtime(&RuntimeError::invalid_response(
@@ -43,7 +43,7 @@ pub fn checks(target: &Target, required: bool) -> Result<Value> {
             "name,state,bucket,link,workflow,startedAt,completedAt",
         ),
         None,
-        empty_error_prefix(required),
+        empty_checks_error(required),
     )
 }
 
@@ -56,11 +56,10 @@ fn check_args<'a>(target: &'a Target, required: bool, fields: &'a str) -> Vec<&'
     args
 }
 
-fn empty_error_prefix(required: bool) -> &'static str {
-    if required {
-        "no required checks reported on "
-    } else {
-        "no checks reported on "
+fn empty_checks_error(required: bool) -> impl Fn(&str) -> bool {
+    move |message| {
+        message.starts_with("no checks reported on ")
+            || (required && message.starts_with("no required checks reported on "))
     }
 }
 

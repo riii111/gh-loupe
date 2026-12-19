@@ -116,6 +116,13 @@ assert_json '.data.checks == []' "$tmpdir/no-required.json" >/dev/null
 run_checks no-checks >"$tmpdir/no-checks.json"
 assert_json '.data.checks == []' "$tmpdir/no-checks.json" >/dev/null
 
+run_checks no-checks --required >"$tmpdir/required-empty.json"
+assert_json '.data == {"checks":[]}' "$tmpdir/required-empty.json" >/dev/null
+
+run_checks no-checks --failed-only --required >"$tmpdir/required-empty-failed.json"
+assert_json '.data == {"checks":[], "summary":{"total":0,"passed":0,"pending":0,"failed":0}}' \
+  "$tmpdir/required-empty-failed.json" >/dev/null
+
 for mode in missing wrong-type wrong-metadata-type unknown object; do
   if run_checks "$mode" >"$tmpdir/$mode.stdout" 2>"$tmpdir/$mode.stderr"; then
     status=0
