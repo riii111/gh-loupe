@@ -30,6 +30,7 @@ versionが`0.13.2`以上なら、該当commandの入力・応答仕様を確認�
 |---|---|
 | PRの状態とCI集計 | `gh-loupe pr overview TARGET` |
 | PR全体のConversation comment | `gh-loupe pr comments TARGET` |
+| 変更ファイル一覧 | `gh-loupe pr files TARGET` |
 | review submission | `gh-loupe pr reviews TARGET` |
 | inline review threadの一覧 | `gh-loupe pr review-threads TARGET` |
 | 指定したinline review thread | `gh-loupe pr review-thread TARGET REVIEW_THREAD_ID ...` |
@@ -43,11 +44,12 @@ versionが`0.13.2`以上なら、該当commandの入力・応答仕様を確認�
 
 ## Retrieval policy
 
-- 必要な情報に対応するcommandから始め、常に`overview`を先に取得しない。
-- 状態や件数だけなら`overview`、本文やcommentが必要なときだけ対応するcommandを追加する。
-- 未解決reviewの確認はthread一覧を取得してから、判断に必要なthreadだけを取得する。解決済みthread、折り畳み内容、diff hunkは必要な場合だけ含める。
-- checkは全体を確認してから、失敗checkの診断やlogへ進む。検索とcommitからの逆引きは対象repositoryを指定して使う。
-- CI完了待ちには`pr checks TARGET --wait --head current`を使う。レビュー済みなど特定の版を検証する場合は`current`ではなくそのSHAを渡す。終了コード、`data.status`、`data.requiredStatus`を確認する。全件の成功は観測済みチェックの結果を表し、未出現のチェックや必須条件の充足は保証しない。`--required`では必須条件を確認できない場合は終了コード6を返す。
+- 状態・件数は`overview`、他は目的のコマンドから始める。検索・逆引きはリポジトリを指定する。
+- 直近のコメント・レビューは`--limit N`で取得し、`truncated`で省略の有無を確認する。
+- 未解決スレッドは一覧から選ぶ。本文・解決済みスレッド・折り畳み内・差分は必要時だけ取得する。
+- CIの集計と失敗は`pr checks TARGET --failed-only`で確認し、保留数も見る。診断は必要時だけ、ログは`--include-failed-logs`指定時だけ取得する。
+- CI完了は`pr checks TARGET --wait --head current`で待つ。特定の版はSHAを指定する。終了コードと`data.status`、`data.requiredStatus`を確認する。合格は観測分のみで、未出現のチェックや必須条件の充足は保証しない。
+- 必須チェックが設定済みのときだけ`--required`を付ける。終了5で`waitingFor=checks`なら待機対象0件で期限切れ。終了6は必須分合格後に網羅性を確認できなかった場合。
 
 ## Boundaries
 
