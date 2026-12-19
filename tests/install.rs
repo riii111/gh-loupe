@@ -1,10 +1,12 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 struct TempDirectory(PathBuf);
+
+const OLD_SKILL: &str = "---\nname: gh-loupe\n---\n";
 
 impl TempDirectory {
     fn new(case: &str) -> Self {
@@ -41,6 +43,7 @@ fn installs_binary_and_replaces_the_bundled_skill() {
     fs::create_dir_all(&previous_skill).expect("create previous Skill");
     fs::create_dir(&temporary_root).expect("create temporary root");
     fs::write(&previous_binary, "obsolete binary").expect("write obsolete binary");
+    fs::write(previous_skill.join("SKILL.md"), OLD_SKILL).unwrap();
     fs::write(previous_skill.join("obsolete.md"), "obsolete").expect("write obsolete file");
 
     let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
@@ -89,6 +92,190 @@ fn installs_binary_and_replaces_the_bundled_skill() {
 }
 
 #[test]
+fn overlapping_skill_and_repository_preserve_the_checkout_before_build() {
+    let temporary = TempDirectory::new("checkout");
+    let root = temporary.0.canonicalize().unwrap();
+    let parent = root.join("gh-loupe");
+    let repository = parent.join("gh-loupe");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::create_dir_all(repository.join("skills/gh-loupe")).unwrap();
+    for file in [
+        "install.sh",
+        "Cargo.toml",
+        "skills/gh-loupe/SKILL.md",
+        "skills/gh-loupe/VERSION",
+    ] {
+        fs::copy(source.join(file), repository.join(file)).unwrap();
+    }
+    fs::write(parent.join("SKILL.md"), OLD_SKILL).unwrap();
+    fs::write(repository.join("SKILL.md"), OLD_SKILL).unwrap();
+    fs::write(repository.join(".git"), "checkout").unwrap();
+    symlink(&repository, root.join("alias")).unwrap();
+    let binary_root = root.join("binary");
+
+    for skill_root in [&root, &parent, &root.join("alias/new")] {
+        assert_rejected(&repository, &binary_root, skill_root, &repository);
+    }
+
+    assert_eq!(fs::read(repository.join(".git")).unwrap(), b"checkout");
+    assert!(!repository.join("new").exists());
+    assert!(!binary_root.exists());
+}
+
+#[test]
+fn overlapping_destinations_preserve_the_binary_before_build() {
+    let temporary = TempDirectory::new("binary collision");
+    let root = temporary.0.canonicalize().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bin = root.join("gh-loupe/bin");
+    let binary = bin.join("gh-loupe");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(root.join("gh-loupe/SKILL.md"), OLD_SKILL).unwrap();
+    fs::write(&binary, "previous binary").unwrap();
+    symlink(&bin, root.join("bin")).unwrap();
+
+    for skill_root in [&bin, &root] {
+        assert_rejected(repository, &root, skill_root, &binary);
+        assert_eq!(fs::read(&binary).unwrap(), b"previous binary");
+    }
+}
+
+#[test]
+fn invalid_install_directories_never_fall_back_to_the_parent() {
+    let temporary = TempDirectory::new("invalid directory");
+    let root = &temporary.0;
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let file = root.join("file");
+    let broken = root.join("broken");
+    fs::write(&file, "keep").unwrap();
+    symlink(root.join("absent"), &broken).unwrap();
+    let cargo = root.join("cargo");
+    write_executable(&cargo, "#!/bin/sh\nexit 42\n");
+
+    for invalid in [&file, &broken] {
+        for (binary, skill) in [
+            (invalid, &root.join("skills")),
+            (&root.join("binary"), invalid),
+        ] {
+            let output = installer(repository.join("install.sh"), binary, skill)
+                .current_dir(root)
+                .env("CARGO", &cargo)
+                .output()
+                .unwrap();
+
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert_eq!(output.stdout, b"");
+            assert!(String::from_utf8_lossy(&output.stderr).contains(&*invalid.to_string_lossy()));
+        }
+    }
+    assert_eq!(directory_entries(root).len(), 3);
+}
+
+#[test]
+fn trailing_newlines_in_physical_paths_never_redirect_installation() {
+    let temporary = TempDirectory::new("newline");
+    let root = &temporary.0;
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
+    let tools = root.join("tools\n");
+    let copy = tools.join("install.sh");
+    fs::create_dir(&tools).unwrap();
+    fs::copy(&script, &copy).unwrap();
+    fs::create_dir(root.join("tools")).unwrap();
+    symlink(&tools, root.join("bin")).unwrap();
+    let skill = root.join("skills");
+
+    for (installer_path, binary) in [
+        (&script, root.as_path()),
+        (&script, Path::new(".")),
+        (&copy, root.as_path()),
+    ] {
+        let output = installer(installer_path, binary, &skill)
+            .current_dir(&tools)
+            .env("CARGO", "false")
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(output.stdout, b"");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("directory contains a newline"));
+        assert!(!skill.exists());
+    }
+}
+
+#[test]
+fn case_variants_collide_only_on_case_insensitive_filesystems() {
+    let temporary = TempDirectory::new("case variants");
+    let root = temporary.0.canonicalize().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let skill = root.join("skillroot");
+    let parent = root.join("SkillRoot");
+    fs::create_dir(&parent).unwrap();
+    let binary = parent.join("gh-loupe");
+
+    if skill.exists() {
+        assert_rejected(repository, &binary, &skill, &binary.join("bin/gh-loupe"));
+        assert_rejected(
+            repository,
+            &parent.join("New/GH-LOUPE"),
+            &skill.join("new"),
+            &parent,
+        );
+        assert_no_installer_work(&parent);
+        assert_eq!(directory_entries(&parent), Vec::<PathBuf>::new());
+    } else {
+        let cargo = root.join("cargo");
+        write_executable(&cargo, "#!/bin/sh\nexit 42\n");
+        let output = installer(repository.join("install.sh"), &binary, &skill)
+            .env("CARGO", cargo)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(42), "{output:?}");
+    }
+}
+
+#[test]
+fn unrecognized_skill_preserves_existing_files_before_build() {
+    let temporary = TempDirectory::new("unrelated");
+    let root = temporary.0.canonicalize().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let destination = root.join("gh-loupe");
+    fs::create_dir(&destination).unwrap();
+    fs::write(destination.join("notes"), "keep").unwrap();
+
+    for marker in [None, Some("---\nname: other\n---\nname: gh-loupe\n")] {
+        if let Some(contents) = marker {
+            fs::write(destination.join("SKILL.md"), contents).unwrap();
+        }
+        assert_rejected(
+            repository,
+            &root,
+            &root,
+            &repository.join("skills/gh-loupe"),
+        );
+        assert_eq!(fs::read(destination.join("notes")).unwrap(), b"keep");
+        assert!(!root.join("bin").exists());
+    }
+}
+
+fn assert_rejected(repository: &Path, binary_root: &Path, skill_root: &Path, conflict: &Path) {
+    let output = installer(repository.join("install.sh"), binary_root, skill_root)
+        .env("CARGO", "false")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.stdout, b"");
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("Skill") && error.contains(&*conflict.to_string_lossy()),
+        "{error}"
+    );
+    if skill_root.is_dir() {
+        assert_no_installer_work(skill_root);
+    }
+}
+
+#[test]
 fn build_failure_preserves_existing_destinations() {
     assert_failed_install("build failure", 42, "#!/usr/bin/env bash\nexit 42\n");
 }
@@ -108,6 +295,7 @@ fn assert_failed_install(case: &str, code: i32, cargo: &str) {
         .expect("create Skill root");
     fs::write(&previous_binary, "previous binary").expect("write previous binary");
     fs::write(&previous_skill_file, "previous Skill").expect("write previous Skill");
+    fs::write(skill_root.join("gh-loupe/SKILL.md"), OLD_SKILL).unwrap();
     fs::create_dir(&temporary_root).expect("create temporary root");
     write_executable(&fake_cargo, cargo);
 
