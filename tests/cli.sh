@@ -826,6 +826,11 @@ assert_json '
 ' "$tmpdir/overview-default.overview.stdout" >/dev/null
 test "$(wc -l <"$tmpdir/overview-default.overview.stdout")" -eq 1
 
+run_overview overview-startup GH_OVERVIEW_CHECKS=startup-pending GH_OVERVIEW_ALL_CHECKS=startup-fail -- \
+  pr overview 42 --repo riii111/dotfiles
+assert_json '.data.checks | .failed == 1 and .pending == 0 and .all.failed == 1 and .all.pending == 0' \
+  "$tmpdir/overview-startup.overview.stdout" >/dev/null
+
 run_overview overview-body -- pr overview 42 --repo riii111/dotfiles --include-body
 assert_json '
   .data.pullRequest.body == "intent\nevidence\nafter" and

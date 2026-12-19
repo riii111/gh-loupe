@@ -2,6 +2,7 @@ use std::thread;
 
 use serde_json::{Map, Value};
 
+use super::checks::CheckBucket;
 use crate::error::{Exit, Result, RuntimeError};
 use crate::github::{checks, graphql};
 use crate::markdown;
@@ -96,11 +97,18 @@ fn summarize_buckets(checks: &Value, kind: &str) -> Result<Value> {
     let mut pending = 0;
     let mut failed = 0;
     for check in checks {
-        match check.get("bucket").and_then(Value::as_str) {
-            Some("pass" | "skipping") => passed += 1,
-            Some("pending") => pending += 1,
-            Some("fail" | "cancel") => failed += 1,
-            _ => return Err(invalid_checks_response(kind)),
+        let field = |key: &str| {
+            check
+                .get(key)
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid_checks_response(kind))
+        };
+        match CheckBucket::from_cli(field("state")?, field("bucket")?)
+            .map_err(|_| invalid_checks_response(kind))?
+        {
+            CheckBucket::Pass | CheckBucket::Skipping => passed += 1,
+            CheckBucket::Pending => pending += 1,
+            CheckBucket::Fail | CheckBucket::Cancel => failed += 1,
         }
     }
     let mut result = Map::new();
@@ -124,11 +132,11 @@ mod tests {
     #[test]
     fn required_check_buckets_are_exclusively_aggregated() {
         let checks = json!([
-            {"bucket": "pass"},
-            {"bucket": "skipping"},
-            {"bucket": "pending"},
-            {"bucket": "fail"},
-            {"bucket": "cancel"},
+            {"state":"SUCCESS","bucket":"pass"},
+            {"state":"SKIPPED","bucket":"skipping"},
+            {"state":"IN_PROGRESS","bucket":"pending"},
+            {"state":"FAILURE","bucket":"fail"},
+            {"state":"CANCELLED","bucket":"cancel"},
         ]);
 
         let summary =
@@ -148,11 +156,11 @@ mod tests {
     #[test]
     fn all_check_buckets_are_aggregated_separately_from_required() {
         let summary = summarize_all_checks(&json!([
-            {"bucket": "pass"},
-            {"bucket": "skipping"},
-            {"bucket": "pending"},
-            {"bucket": "fail"},
-            {"bucket": "cancel"},
+            {"state":"SUCCESS","bucket":"pass"},
+            {"state":"SKIPPED","bucket":"skipping"},
+            {"state":"IN_PROGRESS","bucket":"pending"},
+            {"state":"FAILURE","bucket":"fail"},
+            {"state":"CANCELLED","bucket":"cancel"},
         ]))
         .unwrap_or_else(|_| panic!("valid check buckets"));
 
@@ -185,7 +193,7 @@ mod tests {
 
     #[test]
     fn unknown_bucket_is_an_invalid_response() {
-        let error = summarize_required_checks(&json!([{"bucket": "new-state"}]))
+        let error = summarize_required_checks(&json!([{"state":"SUCCESS","bucket":"new-state"}]))
             .expect_err("unknown bucket must fail");
 
         assert!(error.stderr_line().contains(r#""kind":"invalidResponse""#));
