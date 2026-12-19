@@ -746,7 +746,23 @@ assert_argument_error issue-comments-limit-zero issue comments 42 --limit 0
 assert_argument_error issue-comments-limit-high issue comments 42 --limit 101
 assert_argument_error issue-comments-limit-equals issue comments 42 --limit=0
 assert_argument_error issue-comments-abbreviated-limit issue comments 42 --lim 10
-assert_argument_error issue-comments-since-empty issue comments 42 --since=
+for resource in pr issue; do
+  for timestamp in 2026-01-01T10:00:00+09:00 2026-01-01T01:00:00.000Z 2026-01-01T01:00:00+00:00; do
+    name="$resource-comments-since-$timestamp"
+    run_cli "$name" "GH_TEST_CALLS_FILE=$tmpdir/$name.calls" -- \
+      "$resource" comments 42 --repo riii111/dotfiles --since "$timestamp"
+    assert_json '[.data.comments[].id] == ["IC_a","IC_z"]' "$tmpdir/$name.stdout" >/dev/null
+    grep -Fx 'api --method GET --paginate --slurp repos/riii111/dotfiles/issues/42/comments?per_page=100&since=2026-01-01T01%3A00%3A00Z' \
+      "$tmpdir/$name.calls" >/dev/null
+  done
+
+  for timestamp in '' yesterday 2026-01-01 2026-01-01t01:00:00z 2026-02-30T00:00:00Z \
+    2026-01-01T01:00:00+24:00 2026-01-01T01:00:00-00:60; do
+    name="$resource-comments-invalid-since-$timestamp"
+    assert_argument_error_without_github "$name" "$resource" comments 42 --since="$timestamp"
+    grep -F 'argument --since: expected a timestamp such as 2026-01-01T01:00:00Z' "$tmpdir/$name.stderr" >/dev/null
+  done
+done
 
 run_cli pr-comments-help -- pr comments --help
 grep -F 'usage: gh-loupe pr comments [-h] [--repo REPO] [--include-details] [--limit N] [--since TIMESTAMP] target' \
@@ -755,7 +771,7 @@ grep -F -- '--include-details   include folded <details> content (omitted by def
   "$tmpdir/pr-comments-help.stdout" >/dev/null
 grep -F -- '--limit N           return the latest 1 through 100 comments' \
   "$tmpdir/pr-comments-help.stdout" >/dev/null
-grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP' \
+grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP (YYYY-MM-DDTHH:MM:SS[.fraction] followed by Z or ±HH:MM)' \
   "$tmpdir/pr-comments-help.stdout" >/dev/null
 run_cli issue-comments-help -- issue comments --help
 grep -F 'usage: gh-loupe issue comments [-h] [--repo REPO] [--include-details] [--limit N] [--since TIMESTAMP] target' \
@@ -764,7 +780,7 @@ grep -F -- '--include-details   include folded <details> content (omitted by def
   "$tmpdir/issue-comments-help.stdout" >/dev/null
 grep -F -- '--limit N           return the latest 1 through 100 comments' \
   "$tmpdir/issue-comments-help.stdout" >/dev/null
-grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP' \
+grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP (YYYY-MM-DDTHH:MM:SS[.fraction] followed by Z or ±HH:MM)' \
   "$tmpdir/issue-comments-help.stdout" >/dev/null
 
 run_cli issue-relations-default "GH_TEST_CALLS_FILE=$tmpdir/relations.calls" -- \

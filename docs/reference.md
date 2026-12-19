@@ -16,7 +16,7 @@ gh-loupe issue relations TARGET [--limit N]
 
 `comments` returns `data.repository` and `data.comments`. Each comment has only `id`, `url`, `author`, `body`, `createdAt`, `updatedAt`, and `detailsOmitted`. All pages are retrieved and comments are ordered by `createdAt`, then by `id` for equal timestamps.
 
-`--limit` accepts 1 through 100 and returns the latest comments in the same chronological order. `--since TIMESTAMP` selects comments whose `updatedAt` is later than the timestamp, including comments created earlier and edited afterward. Either option adds `totalCount` for the comments remaining after `--since` and before `--limit`, and `truncated`, which is true only when `--limit` omits comments. Without either option, the existing response shape is preserved.
+`--limit` accepts 1 through 100 and returns the latest comments in the same chronological order. [`--since TIMESTAMP`](#comment-timestamps) selects comments whose `updatedAt` is later than the timestamp, including comments created earlier and edited afterward. Either option adds `totalCount` for the comments remaining after `--since` and before `--limit`, and `truncated`, which is true only when `--limit` omits comments. Without either option, the existing response shape is preserved.
 
 By default, closed `<details>` blocks in `body` are omitted using the same Markdown rules as pull request reviews. Human text, `<details open>`, incomplete or malformed tags, and tags inside code spans, fenced code, or HTML comments are preserved. `detailsOmitted` is true only when that comment body was changed. `--include-details` returns the original body and sets `detailsOmitted` to false for every comment.
 
@@ -68,9 +68,23 @@ gh-loupe pr comments TARGET [--include-details] [--limit N] [--since TIMESTAMP]
 
 `pr comments` returns `data.comments`. Each comment has only `id`, `url`, `author`, `body`, `createdAt`, `updatedAt`, and `detailsOmitted`. All pages are retrieved and comments are ordered by `createdAt`, then by `id` for equal timestamps.
 
-`--limit` accepts 1 through 100 and returns the latest comments in the same chronological order. `--since TIMESTAMP` selects comments whose `updatedAt` is later than the timestamp, including comments created earlier and edited afterward. Either option adds `totalCount` for the comments remaining after `--since` and before `--limit`, and `truncated`, which is true only when `--limit` omits comments. Without either option, the existing response shape is preserved.
+`--limit` accepts 1 through 100 and returns the latest comments in the same chronological order. [`--since TIMESTAMP`](#comment-timestamps) selects comments whose `updatedAt` is later than the timestamp, including comments created earlier and edited afterward. Either option adds `totalCount` for the comments remaining after `--since` and before `--limit`, and `truncated`, which is true only when `--limit` omits comments. Without either option, the existing response shape is preserved.
 
 By default, closed `<details>` blocks in `body` are omitted using the same Markdown rules as `issue comments`, `pr reviews`, and `pr review-thread`. Human text, `<details open>`, incomplete or malformed tags, and tags inside code spans, fenced code, or HTML comments are preserved. `detailsOmitted` is true only when that comment body was changed. `--include-details` returns the original body and sets `detailsOmitted` to false for every comment.
+
+## Comment timestamps
+
+Both `issue comments` and `pr comments` accept `--since` in the form `YYYY-MM-DDTHH:MM:SS` followed by optional fractional seconds and either `Z` or `±HH:MM`. For example, `2026-01-01T10:00:00+09:00` and `2026-01-01T01:00:00.000Z` both select updates strictly after `2026-01-01T01:00:00Z`. GitHub reports whole seconds, so gh-loupe converts the timestamp to UTC and discards fractional seconds before querying and filtering.
+
+Earlier versions accepted any nonempty string. Invalid dates, dates without a time, lowercase `t` or `z`, leap seconds, and timestamps outside the four-digit UTC year range now exit with status 2.
+
+For polling, overlap requests to catch edits during retrieval and within the same second. For example, if the previous request started at `01:00:00Z` on January 1, 2026, start the next window one second earlier:
+
+```shell
+gh-loupe issue comments 42 --since 2026-01-01T00:59:59Z
+```
+
+Deduplicate by `id` and `updatedAt`, comparing `body` as well to detect same-second edits. If `truncated` is true, repeat the same window without `--limit` before advancing. Using only `observedAt` or the largest `updatedAt` as the next boundary can skip updates.
 
 ## Pull request files
 
