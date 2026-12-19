@@ -42,8 +42,14 @@ pub fn run() -> Result<()> {
 }
 
 fn parse_args() -> Result<Args> {
-    let mut values = env::args();
-    let program = displayed_program_name(values.next().as_deref()).to_owned();
+    let mut args = env::args_os();
+    let executable = args.next();
+    let program = displayed_program_name(executable.as_ref().and_then(|s| s.to_str())).to_owned();
+    let mut values = args
+        .map(std::ffi::OsString::into_string)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| root_argument_error(&program, "arguments must be valid UTF-8"))?
+        .into_iter();
     let Some(mut resource_value) = values.next() else {
         return Err(root_argument_error(
             &program,
