@@ -30,6 +30,17 @@ run_diagnostics() {
     "$GH_LOUPE_BIN" pr checks 42 --repo "$repository" "${@:2}"
 }
 
+run_diagnostics startup --failed-only --failed-diagnostics >"$tmpdir/startup.json"
+assert_json '.data.summary.failed == 1 and .data.summary.pending == 0 and
+  [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.json" >/dev/null
+
+run_diagnostics startup --wait --wait-timeout 10 --head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  >"$tmpdir/startup.out" 2>"$tmpdir/startup.err" || status=$?
+test "$status" -eq 3
+test ! -s "$tmpdir/startup.out"
+assert_json '.data.status == "failed" and [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.err" >/dev/null
+status=0
+
 GH_DIAGNOSTICS_CALLS="$tmpdir/calls" run_diagnostics normal --failed-diagnostics \
   >"$tmpdir/diagnostics.json" 2>"$tmpdir/diagnostics.stderr"
 grep -Fx 'gh-loupe: collecting diagnostics for 2 failed checks' "$tmpdir/diagnostics.stderr" >/dev/null

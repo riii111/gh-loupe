@@ -194,10 +194,10 @@ if [ "$1" = api ] && [[ "$*" == *'commits/'*'/pulls?per_page='* ]]; then
 fi
 
 if [ "$1 $2" = "pr checks" ]; then
-  if [[ " $* " == *" --json bucket "* ]]; then
-    if [ "$*" = "pr checks 42 --repo riii111/dotfiles --required --json bucket" ]; then
+  if [[ " $* " == *" --json state,bucket "* ]]; then
+    if [ "$*" = "pr checks 42 --repo riii111/dotfiles --required --json state,bucket" ]; then
       bucket_kind=required
-    elif [ "$*" = "pr checks 42 --repo riii111/dotfiles --json bucket" ]; then
+    elif [ "$*" = "pr checks 42 --repo riii111/dotfiles --json state,bucket" ]; then
       bucket_kind=all
     else
       printf 'unexpected overview checks invocation: %s\n' "$*" >&2
@@ -222,7 +222,7 @@ if [ "$1 $2" = "pr checks" ]; then
       empty) printf '[]\n' ;;
       no-required)
         if [ "$bucket_kind" != required ]; then
-          printf '[{"bucket":"pass"}]\n'
+          printf '[{"state":"SUCCESS","bucket":"pass"}]\n'
           exit 0
         fi
         printf "no required checks reported on the 'test' branch\n" >&2
@@ -232,12 +232,13 @@ if [ "$1 $2" = "pr checks" ]; then
         printf "no checks reported on the 'test' branch\n" >&2
         exit 1
         ;;
-      unknown) printf '[{"bucket":"new-state"}]\n' ;;
+      startup-pending|startup-fail) printf '[{"state":"STARTUP_FAILURE","bucket":"%s"}]\n' "${overview_checks#startup-}" ;;
+      unknown) printf '[{"state":"SUCCESS","bucket":"new-state"}]\n' ;;
       default)
         if [ "$bucket_kind" = required ]; then
-          printf '[{"bucket":"pass"},{"bucket":"skipping"},{"bucket":"pending"},{"bucket":"fail"},{"bucket":"cancel"}]\n'
+          printf '[{"state":"SUCCESS","bucket":"pass"},{"state":"SKIPPED","bucket":"skipping"},{"state":"IN_PROGRESS","bucket":"pending"},{"state":"FAILURE","bucket":"fail"},{"state":"CANCELLED","bucket":"cancel"}]\n'
         else
-          printf '[{"bucket":"pass"},{"bucket":"skipping"},{"bucket":"pending"},{"bucket":"fail"},{"bucket":"cancel"},{"bucket":"pass"},{"bucket":"pending"}]\n'
+          printf '[{"state":"SUCCESS","bucket":"pass"},{"state":"SKIPPED","bucket":"skipping"},{"state":"IN_PROGRESS","bucket":"pending"},{"state":"FAILURE","bucket":"fail"},{"state":"CANCELLED","bucket":"cancel"},{"state":"SUCCESS","bucket":"pass"},{"state":"IN_PROGRESS","bucket":"pending"}]\n'
         fi
         ;;
     esac
@@ -251,6 +252,10 @@ if [ "$1 $2" = "pr checks" ]; then
     printf '%s\n' "$@" >"$GH_TEST_ARGS_FILE"
   fi
   case "${GH_TEST_CHECKS_NEW:-}" in
+    startup-pending|startup-fail)
+      jq --arg bucket "${GH_TEST_CHECKS_NEW#startup-}" '[.[0] | .state = "STARTUP_FAILURE" | .bucket = $bucket]' "$GH_FIXTURE_DATA/checks-success.json"
+      exit 1
+      ;;
     success)
       cat "$GH_FIXTURE_DATA/checks-success.json"
       if [ "${GH_TEST_CHECKS_STATUS:-pending}" = unexpected ]; then

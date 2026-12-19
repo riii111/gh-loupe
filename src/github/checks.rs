@@ -19,7 +19,7 @@ pub fn all_check_buckets(target: &Target) -> Result<Value> {
 
 fn check_buckets(target: &Target, required: bool) -> Result<Value> {
     let checks = cli::json_runtime_or_empty(
-        check_args(target, required, "bucket"),
+        check_args(target, required, "state,bucket"),
         None,
         empty_checks_error(required),
     )?;

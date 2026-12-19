@@ -10,10 +10,11 @@ pub(super) fn validate_check(value: &Value) -> Result<Check> {
     let object = value
         .as_object()
         .ok_or_else(|| Exit::invalid_response("GitHub returned an invalid check entry"))?;
-    let bucket = CheckBucket::from_cli(required_cli_check_string(object, "bucket")?)?;
+    let state = required_cli_check_string(object, "state")?;
+    let bucket = CheckBucket::from_cli(state, required_cli_check_string(object, "bucket")?)?;
     Ok(Check {
         name: required_cli_check_string(object, "name")?.to_owned(),
-        state: required_cli_check_string(object, "state")?.to_owned(),
+        state: state.to_owned(),
         bucket,
         link: cli_check_metadata(object, "link")?,
         workflow: cli_check_metadata(object, "workflow")?,

@@ -37,6 +37,12 @@ test "$(wc -l <"$tmpdir/required.json" | tr -d ' ')" -eq 1
 grep -Fx -- '--required' "$tmpdir/args" >/dev/null
 assert_json '.data.checks | length == 3' "$tmpdir/required.json" >/dev/null
 
+for bucket in pending fail; do
+  run_checks "startup-$bucket" --failed-only >"$tmpdir/startup.json"
+  assert_json '.data.summary.failed == 1 and .data.summary.pending == 0 and
+    [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.json" >/dev/null
+done
+
 run_checks failed --failed-only >"$tmpdir/failed-only.json"
 assert_json '
   .data.summary == {"total":5,"passed":2,"pending":1,"failed":2} and

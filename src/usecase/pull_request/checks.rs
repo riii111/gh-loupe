@@ -28,7 +28,7 @@ struct Check {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CheckBucket {
+pub(super) enum CheckBucket {
     Pass,
     Fail,
     Pending,
@@ -37,10 +37,11 @@ enum CheckBucket {
 }
 
 impl CheckBucket {
-    fn from_cli(value: &str) -> Result<Self> {
+    pub(super) fn from_cli(state: &str, value: &str) -> Result<Self> {
         match value {
             "pass" => Ok(Self::Pass),
             "fail" => Ok(Self::Fail),
+            "pending" if state == "STARTUP_FAILURE" => Ok(Self::Fail),
             "pending" => Ok(Self::Pending),
             "skipping" => Ok(Self::Skipping),
             "cancel" => Ok(Self::Cancel),
@@ -54,10 +55,12 @@ impl CheckBucket {
         match state {
             "SUCCESS" => Ok(Self::Pass),
             "SKIPPED" | "NEUTRAL" => Ok(Self::Skipping),
-            "ERROR" | "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" => Ok(Self::Fail),
+            "ERROR" | "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => {
+                Ok(Self::Fail)
+            }
             "CANCELLED" => Ok(Self::Cancel),
             "EXPECTED" | "REQUESTED" | "WAITING" | "QUEUED" | "PENDING" | "IN_PROGRESS"
-            | "STALE" | "STARTUP_FAILURE" => Ok(Self::Pending),
+            | "STALE" => Ok(Self::Pending),
             _ => Err(Exit::invalid_response(
                 "GitHub returned an unknown check state",
             )),
@@ -270,11 +273,6 @@ fn poll_checks(
             return Err(wait_exit("headChanged", expected, Some(&head), 4));
         }
         let mut checks = validate_check_contexts(&contexts, required)?;
-        for check in &mut checks {
-            if check.state == "STARTUP_FAILURE" {
-                check.bucket = CheckBucket::Fail;
-            }
-        }
         checks.sort_by(compare_checks);
         let failed = checks
             .iter()
@@ -409,7 +407,7 @@ mod tests {
         assert_eq!(bucket("PENDING"), CheckBucket::Pending);
         assert_eq!(bucket("IN_PROGRESS"), CheckBucket::Pending);
         assert_eq!(bucket("STALE"), CheckBucket::Pending);
-        assert_eq!(bucket("STARTUP_FAILURE"), CheckBucket::Pending);
+        assert_eq!(bucket("STARTUP_FAILURE"), CheckBucket::Fail);
         assert!(CheckBucket::from_state("UNKNOWN").is_err());
     }
 
@@ -511,15 +509,6 @@ mod wait_tests {
         )
         .unwrap_or_else(|_| panic!("poll"));
         assert!(failed);
-    }
-
-    #[test]
-    fn startup_failure_is_reported_as_failed_while_waiting() {
-        let (_, checks, failed, _) = poll_checks("head", false,
-            || Ok(("head".into(), vec![json!({"__typename":"CheckRun", "databaseId":1, "name":"ci", "isRequired":false, "status":"COMPLETED", "conclusion":"STARTUP_FAILURE", "startedAt":null, "completedAt":null, "detailsUrl":null, "checkSuite":{"workflowRun":null}})], "BLOCKED".into())),
-            || false, || {}).unwrap_or_else(|_| panic!("poll"));
-        assert!(failed);
-        assert_eq!(checks[0].bucket, CheckBucket::Fail);
     }
 
     #[test]

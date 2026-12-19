@@ -201,6 +201,13 @@ JSON
 {"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"head","statusCheckRollup":{"contexts":{"nodes":[],"pageInfo":$page_info}}}}]}}}}}
 JSON
       ;;
+    startup)
+      jq '.data.repository.pullRequest |= (
+        .headRefOid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" | .mergeStateStatus = "BLOCKED" |
+        .commits.nodes[0].commit.oid = .headRefOid |
+        .commits.nodes[0].commit.statusCheckRollup.contexts.nodes[0] |=
+          (.databaseId = 100 | .isRequired = false | .conclusion = "STARTUP_FAILURE"))' "$GH_FIXTURE_DATA/no-failures.json"
+      ;;
     no-failures)
       cat "$GH_FIXTURE_DATA/no-failures.json"
       ;;
