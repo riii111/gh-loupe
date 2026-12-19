@@ -20,17 +20,27 @@ Agentを長時間動かしても、`gh-loupe`経由ではGitHubの更新操作�
 
 ## Token efficiency
 
-実際のPRを対象に、`gh-loupe`と`gh api`で取得したJSONを比較しました。
-`gh-loupe`では、AI Agentへ渡すトークン数を29〜98%削減できました。
+公開リポジトリ1件で、マージ済みPRのうちコメントが多い上位5件を選びました。
+表はAI Agentへ渡すJSONのトークン数を5件分合計したものです。
 
-| Scenario | `gh api` | `gh-loupe` | Reduction |
+| 取得する情報 | `gh api`（トークン） | `gh-loupe`（トークン） | 削減率 |
 |---|---:|---:|---:|
-| PR overview | 5,032 | 188 | 96% |
-| Conversation comments | 11,099 | 6,581 | 41% |
-| Review submissions | 30,242 | 21,413 | 29% |
-| 未解決review threadの段階取得 | 55,134 | 982 | 98% |
+| PR概要 | 28,123 | 945 | 96.6% |
+| PR全体へのコメント（15件） | 80,294 | 54,792 | 31.8% |
+| レビュー（87件） | 90,271 | 10,297 | 88.6% |
+| 同じレビューの全文（`--include-details`） | 90,271 | 52,367 | 42.0% |
+| 未解決の指摘（全120スレッド中13件） | 249,353 | 6,658 | 97.3% |
 
-手書きで未解決threadへ絞ったGraphQLとの比較でも、段階取得のtoken数は53%少なくなりました。
+PR概要・コメント・レビューはREST APIの応答全体と比較しました。
+`gh-loupe` はPR概要では本文を省いてCIの集計を返し、コメントやレビューでは閉じた `<details>` を既定で省きます。
+
+未解決の指摘は、GraphQLで全スレッドの本文と差分を取得した場合と比較しました。
+`gh-loupe` では `pr review-threads` で未解決の一覧を取得し、`pr review-thread` でその13件すべての本文を読みました。
+GraphQLの出力も `--jq` で未解決分に絞ると17,462トークンになり、`gh-loupe` の既定出力との差は61.9%に縮まります。
+`gh-loupe` でも `--include-details --include-diff-hunk` で全文と差分を含めると16,901トークンで、差は3.2%でした。
+
+2026年12月20日に `gh` 2.106.0 と `gh-loupe` [`38404bd`](https://github.com/riii111/gh-loupe/commit/38404bd3797a187451d8701a501e3d031a4ad0ce) で計測しました。
+各コマンドの標準出力を `o200k_base` で数えました。通信量や会話全体のトークン数は測っていません。
 
 ## Install
 
