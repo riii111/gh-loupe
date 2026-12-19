@@ -172,6 +172,37 @@ fn invalid_install_directories_never_fall_back_to_the_parent() {
 }
 
 #[test]
+fn trailing_newlines_in_physical_paths_never_redirect_installation() {
+    let temporary = TempDirectory::new("newline");
+    let root = &temporary.0;
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
+    let tools = root.join("tools\n");
+    let copy = tools.join("install.sh");
+    fs::create_dir(&tools).unwrap();
+    fs::copy(&script, &copy).unwrap();
+    fs::create_dir(root.join("tools")).unwrap();
+    symlink(&tools, root.join("bin")).unwrap();
+    let skill = root.join("skills");
+
+    for (installer_path, binary) in [
+        (&script, root.as_path()),
+        (&script, Path::new(".")),
+        (&copy, root.as_path()),
+    ] {
+        let output = installer(installer_path, binary, &skill)
+            .current_dir(&tools)
+            .env("CARGO", "false")
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(output.stdout, b"");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("directory contains a newline"));
+        assert!(!skill.exists());
+    }
+}
+
+#[test]
 fn case_variants_collide_only_on_case_insensitive_filesystems() {
     let temporary = TempDirectory::new("case variants");
     let root = temporary.0.canonicalize().unwrap();

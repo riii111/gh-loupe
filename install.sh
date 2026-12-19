@@ -38,7 +38,23 @@ while (($# > 0)); do
   esac
 done
 
-repository=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && /bin/pwd -P)
+checked_pwd() {
+  local directory
+  # コマンド置換がパス末尾の改行まで取り除くため、出力の終端を固定する。
+  directory=$(/bin/pwd -P && printf .) || return 1
+  directory=${directory%$'\n.'}
+  if [[ "$directory" == *$'\n'* ]]; then
+    printf 'error: directory contains a newline: %q\n' "$directory" >&2
+    return 1
+  fi
+  printf '%s\n' "$directory"
+}
+
+script_dir=.
+if [[ "$0" == */* ]]; then
+  script_dir=${0%/*}
+fi
+repository=$(CDPATH='' cd -P -- "${script_dir:-/}" && checked_pwd)
 skill_source="$repository/skills/gh-loupe"
 [[ -f "$skill_source/SKILL.md" ]] || { printf '%s\n' 'error: bundled gh-loupe Skill is missing' >&2; exit 1; }
 [[ -f "$skill_source/VERSION" ]] || { printf '%s\n' 'error: bundled gh-loupe Skill version is missing' >&2; exit 1; }
@@ -71,7 +87,7 @@ physical_directory() {
   if [[ "$path" == /* ]]; then
     path=/
   else
-    path=$(/bin/pwd -P) || return 1
+    path=$(checked_pwd) || return 1
   fi
   for part in "${parts[@]}"; do
     case "$part" in
@@ -81,12 +97,11 @@ physical_directory() {
         path="${path%/}/$part"
         if [[ -e "$path" || -L "$path" ]]; then
           cd -P -- "$path" || return 1
-          path=$(/bin/pwd -P) || return 1
+          path=$(checked_pwd) || return 1
         fi
         ;;
     esac
   done
-  [[ "$path" != *$'\n'* ]] || { printf 'error: invalid directory: %s\n' "$path" >&2; return 1; }
   printf '%s\n' "${path:-/}"
 }
 
