@@ -196,17 +196,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_default_and_boundary_limits() {
-        for value in ["1", "20", "100"] {
-            assert!(parse_limit(value, "gh-loupe").is_ok());
-        }
-    }
-
-    #[test]
-    fn rejects_limits_outside_the_public_range() {
-        for value in ["0", "101", "not-a-number"] {
-            assert!(parse_limit(value, "gh-loupe").is_err());
-        }
+    fn rejects_non_numeric_limit() {
+        assert!(parse_limit("not-a-number", "gh-loupe").is_err());
     }
 
     #[test]

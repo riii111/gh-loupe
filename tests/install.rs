@@ -43,12 +43,7 @@ fn installs_binary_and_replaces_the_bundled_skill() {
     fs::write(&previous_binary, "obsolete binary").expect("write obsolete binary");
     fs::write(previous_skill.join("obsolete.md"), "obsolete").expect("write obsolete file");
 
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .env("TMPDIR", &temporary_root)
         .output()
         .expect("run installer");
@@ -74,12 +69,11 @@ fn installs_binary_and_replaces_the_bundled_skill() {
     assert!(stdout.contains(&format!("Skill destination: {}", displayed_skill.display())));
     assert!(!previous_skill.join("obsolete.md").exists());
     assert_directories_equal(&repository.join("skills/gh-loupe"), &previous_skill);
-    assert!(
-        fs::read_dir(&temporary_root)
-            .expect("read temporary root")
-            .next()
-            .is_none()
-    );
+    let mut leftovers = directory_entries(&temporary_root);
+    if cfg!(target_os = "macos") && temporary_root.join("xcrun_db").is_file() {
+        leftovers.retain(|entry| entry != Path::new("xcrun_db"));
+    }
+    assert!(leftovers.is_empty(), "{leftovers:?}");
 
     let version = Command::new(installed_binary)
         .arg("--version")
@@ -96,8 +90,12 @@ fn installs_binary_and_replaces_the_bundled_skill() {
 
 #[test]
 fn build_failure_preserves_existing_destinations() {
+    assert_failed_install("build failure", 42, "#!/usr/bin/env bash\nexit 42\n");
+}
+
+fn assert_failed_install(case: &str, code: i32, cargo: &str) {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let temporary = TempDirectory::new("failure");
+    let temporary = TempDirectory::new(case);
     let binary_root = temporary.0.join("binary root");
     let skill_root = temporary.0.join("skill root");
     let previous_binary = binary_root.join("bin/gh-loupe");
@@ -111,20 +109,15 @@ fn build_failure_preserves_existing_destinations() {
     fs::write(&previous_binary, "previous binary").expect("write previous binary");
     fs::write(&previous_skill_file, "previous Skill").expect("write previous Skill");
     fs::create_dir(&temporary_root).expect("create temporary root");
-    write_executable(&fake_cargo, "#!/usr/bin/env bash\nexit 42\n");
+    write_executable(&fake_cargo, cargo);
 
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .env("CARGO", &fake_cargo)
         .env("TMPDIR", &temporary_root)
         .output()
-        .expect("run installer with failing cargo");
+        .expect("run installer with fake cargo");
 
-    assert_eq!(output.status.code(), Some(42));
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
     assert_eq!(
         fs::read_to_string(previous_binary).unwrap(),
         "previous binary"
@@ -149,12 +142,7 @@ fn missing_bundled_skill_fails_before_installation() {
 
     let binary_root = temporary.0.join("binary root");
     let skill_root = temporary.0.join("skill root");
-    let output = Command::new("bash")
-        .arg(&script)
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(&script, &binary_root, &skill_root)
         .output()
         .expect("run installer with missing Skill");
 
@@ -199,12 +187,7 @@ fn version_mismatch_fails_before_installation() {
     fs::write(&previous_binary, "previous binary").expect("write previous binary");
     fs::write(&previous_skill, "previous Skill").expect("write previous Skill");
 
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .output()
         .expect("run installer with mismatched version");
 
@@ -239,12 +222,7 @@ fn binary_directory_symlink_fails_before_replacement() {
         .expect("create binary destination symlink");
     write_executable(&fake_cargo, "#!/usr/bin/env bash\nexit 42\n");
 
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .env("CARGO", &fake_cargo)
         .output()
         .expect("run installer with binary directory symlink");
@@ -282,12 +260,7 @@ fn later_temporary_directory_failure_removes_earlier_one() {
         &std::env::var_os("PATH").expect("PATH is set"),
     ));
     let search_path = std::env::join_paths(search_paths).expect("join PATH");
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
+    let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .env("PATH", search_path)
         .env("TMPDIR", &temporary_root)
         .env("MKTEMP_COUNT_FILE", count_file)
@@ -302,49 +275,11 @@ fn later_temporary_directory_failure_removes_earlier_one() {
 
 #[test]
 fn staging_validation_failure_preserves_existing_destinations() {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let temporary = TempDirectory::new("staging failure");
-    let binary_root = temporary.0.join("binary root");
-    let skill_root = temporary.0.join("skill root");
-    let temporary_root = temporary.0.join("temporary files");
-    let previous_binary = binary_root.join("bin/gh-loupe");
-    let previous_skill_file = skill_root.join("gh-loupe/previous.md");
-    let fake_cargo = temporary.0.join("fake cargo");
-    fs::create_dir_all(previous_binary.parent().expect("binary parent"))
-        .expect("create binary root");
-    fs::create_dir_all(previous_skill_file.parent().expect("Skill parent"))
-        .expect("create Skill root");
-    fs::create_dir(&temporary_root).expect("create temporary root");
-    fs::write(&previous_binary, "previous binary").expect("write previous binary");
-    fs::write(&previous_skill_file, "previous Skill").expect("write previous Skill");
-    write_executable(
-        &fake_cargo,
+    assert_failed_install(
+        "staging failure",
+        1,
         "#!/usr/bin/env bash\nroot=\nwhile (($# > 0)); do\n  if [[ $1 == --root ]]; then\n    root=$2\n    shift 2\n  else\n    shift\n  fi\ndone\nmkdir -p \"$root/bin\"\ncat >\"$root/bin/gh-loupe\" <<'EOF'\n#!/usr/bin/env bash\nprintf '%s\\n' 'gh-loupe invalid'\nEOF\nchmod +x \"$root/bin/gh-loupe\"\n",
     );
-
-    let output = Command::new("bash")
-        .arg(repository.join("install.sh"))
-        .arg("--binary-root")
-        .arg(&binary_root)
-        .arg("--skill-root")
-        .arg(&skill_root)
-        .env("CARGO", &fake_cargo)
-        .env("TMPDIR", &temporary_root)
-        .output()
-        .expect("run installer with invalid staged version");
-
-    assert!(!output.status.success());
-    assert_eq!(
-        fs::read_to_string(&previous_binary).unwrap(),
-        "previous binary"
-    );
-    assert_eq!(
-        fs::read_to_string(&previous_skill_file).unwrap(),
-        "previous Skill"
-    );
-    assert_no_installer_work(&binary_root.join("bin"));
-    assert_no_installer_work(&skill_root);
-    assert_eq!(directory_entries(&temporary_root), Vec::<PathBuf>::new());
 }
 
 fn assert_directories_equal(expected: &Path, actual: &Path) {
@@ -399,4 +334,15 @@ fn assert_no_installer_work(directory: &Path) {
         "installer work directory remains in {}",
         directory.display()
     );
+}
+
+fn installer(script: impl AsRef<Path>, binary_root: &Path, skill_root: &Path) -> Command {
+    let mut command = Command::new("bash");
+    command
+        .arg(script.as_ref())
+        .arg("--binary-root")
+        .arg(binary_root)
+        .arg("--skill-root")
+        .arg(skill_root);
+    command
 }
