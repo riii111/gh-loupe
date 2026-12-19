@@ -325,27 +325,20 @@ impl Progress {
         let thread_state = Arc::clone(&state);
         let progress_thread = thread::spawn(move || {
             let started = Instant::now();
-            let (lock, wake) = &*thread_state;
-            let mut finished = lock.lock().expect("lock diagnostic progress");
             loop {
-                let (next_finished, timeout) = wake
-                    .wait_timeout(finished, interval)
-                    .expect("wait for diagnostic progress");
-                finished = next_finished;
+                let finished = Self::wait_for_report(&thread_state, interval);
                 if *finished {
                     break;
                 }
-                if timeout.timed_out() {
-                    let done = thread_completed.load(Ordering::Relaxed);
-                    let elapsed = started.elapsed().as_secs();
-                    writeln!(
-                        io::stderr(),
-                        "gh-loupe: diagnostics {done}/{total} complete; {elapsed}s elapsed"
-                    )
-                    .ok();
-                    if let Some(sender) = &report_sender {
-                        sender.send(done).ok();
-                    }
+                let done = thread_completed.load(Ordering::Relaxed);
+                let elapsed = started.elapsed().as_secs();
+                writeln!(
+                    io::stderr(),
+                    "gh-loupe: diagnostics {done}/{total} complete; {elapsed}s elapsed"
+                )
+                .ok();
+                if let Some(sender) = &report_sender {
+                    sender.send(done).ok();
                 }
             }
         });
@@ -354,6 +347,17 @@ impl Progress {
             state,
             thread: Some(progress_thread),
         }
+    }
+
+    fn wait_for_report(
+        state: &(Mutex<bool>, Condvar),
+        interval: Duration,
+    ) -> std::sync::MutexGuard<'_, bool> {
+        let (lock, wake) = state;
+        let finished = lock.lock().expect("lock diagnostic progress");
+        wake.wait_timeout_while(finished, interval, |finished| !*finished)
+            .expect("wait for diagnostic progress")
+            .0
     }
 
     fn complete_one(&self) {
@@ -392,6 +396,19 @@ mod tests {
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), Some(0));
         stop.store(true, Ordering::Release);
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), None);
+    }
+
+    #[test]
+    fn progress_stops_without_waiting_when_notified_before_first_wait() {
+        let progress = Progress::start(1, true);
+        let state = Arc::clone(&progress.state);
+        drop(progress);
+
+        let started = Instant::now();
+        let finished = Progress::wait_for_report(&state, Duration::from_secs(1));
+
+        assert!(*finished);
+        assert!(started.elapsed() < Duration::from_millis(250));
     }
 
     #[test]
