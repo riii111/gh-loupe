@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use crate::error::{Exit, Result, RuntimeError};
 use crate::model::Target;
 
-use super::{pagination, query};
+use super::{pagination, query_with_deadline};
+mod batch;
+pub use batch::{WIDTH, fetch_batch};
 
 const QUERY: &str = concat!(
     r"
@@ -35,6 +37,17 @@ query($owner: String!, $name: String!, $number: Int!, $reviewsCursor: String, $t
 );
 
 pub fn fetch(target: &Target) -> Result<(Value, Vec<Value>)> {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let (mut pr, contexts) = collect(target, None, deadline)?;
+    verify_head(target, &mut pr, deadline)?;
+    Ok((pr, contexts))
+}
+
+fn collect(
+    target: &Target,
+    mut first: Option<Value>,
+    deadline: Instant,
+) -> Result<(Value, Vec<Value>)> {
     let (owner, name) = target
         .repository
         .split_once('/')
@@ -48,11 +61,17 @@ pub fn fetch(target: &Target) -> Result<(Value, Vec<Value>)> {
     let mut reviews_done = false;
     let mut threads_done = false;
     loop {
-        let data = query(
-            QUERY,
-            &json!({"owner":owner,"name":name,"number":number,"reviewsCursor":reviews_cursor.cursor(),"threadsCursor":threads_cursor.cursor(),"includeChecks":result.is_none()}),
-        )?;
-        let mut pr = pagination::take_value_at(data, &["repository", "pullRequest"])?;
+        let mut pr = if let Some(pr) = first.take() {
+            pr
+        } else {
+            let data = query_with_deadline(
+                QUERY,
+                &json!({"owner":owner,"name":name,"number":number,"reviewsCursor":reviews_cursor.cursor(),"threadsCursor":threads_cursor.cursor(),"includeChecks":result.is_none()}),
+                deadline,
+                "triage timed out",
+            )?;
+            pagination::take_value_at(data, &["repository", "pullRequest"])?
+        };
         if pr.is_null() {
             return Err(Exit::runtime(&RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
@@ -96,9 +115,12 @@ pub fn fetch(target: &Target) -> Result<(Value, Vec<Value>)> {
     object.insert("unresolvedThreads".to_owned(), Value::from(unresolved));
     let commits = object.shift_remove("commits").ok_or_else(invalid)?;
     let head = pr["headRefOid"].as_str().ok_or_else(invalid)?;
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
     let first_page =
         json!({"headRefOid":head, "mergeStateStatus":pr["mergeStateStatus"], "commits":commits});
-    let deadline = Instant::now() + Duration::from_secs(90);
+
     let (actual, contexts, _) = super::check_contexts(
         target,
         deadline,
@@ -109,7 +131,7 @@ pub fn fetch(target: &Target) -> Result<(Value, Vec<Value>)> {
     if actual != head {
         return Err(changed_head());
     }
-    verify_head(target, &mut pr, deadline)?;
+
     Ok((pr, contexts))
 }
 
@@ -157,9 +179,7 @@ fn validate(pr: &Value, number: i32) -> Result<()> {
 
 fn verify_head(target: &Target, pr: &mut Value, deadline: Instant) -> Result<()> {
     let head = pr["headRefOid"].as_str().ok_or_else(invalid)?;
-    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid());
-    }
+
     if pr["mergeStateStatus"] != "UNKNOWN" {
         if super::pull_request_head(target, deadline, "triage timed out")? != head {
             return Err(changed_head());
@@ -184,20 +204,29 @@ fn verify_head(target: &Target, pr: &mut Value, deadline: Instant) -> Result<()>
             target.repository, target.number
         ))));
     }
-    if latest
+    update_state(pr, latest, true)
+}
+
+fn update_state(pr: &mut Value, latest: &Value, include_state: bool) -> Result<()> {
+    if pr
         .get("headRefOid")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?
-        != head
+        != latest
+            .get("headRefOid")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?
     {
         return Err(changed_head());
     }
-    for key in ["mergeable", "mergeStateStatus"] {
-        pr[key] = latest
-            .get(key)
-            .filter(|v| v.is_string())
-            .ok_or_else(invalid)?
-            .clone();
+    if include_state {
+        for key in ["mergeable", "mergeStateStatus"] {
+            pr[key] = latest
+                .get(key)
+                .filter(|v| v.is_string())
+                .ok_or_else(invalid)?
+                .clone();
+        }
     }
     Ok(())
 }
