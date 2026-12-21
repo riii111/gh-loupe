@@ -6,6 +6,7 @@ mod overview;
 mod review_thread;
 mod review_threads;
 mod reviews;
+mod triage;
 
 use serde_json::{Map, Value};
 
@@ -14,6 +15,10 @@ use crate::model::{CheckDiagnosticsOptions, CheckWaitOptions};
 use crate::output;
 
 pub(super) enum Action {
+    Triage {
+        numbers: Vec<String>,
+        author: Option<String>,
+    },
     Checks {
         required: bool,
         diagnostics: CheckDiagnosticsOptions,
@@ -59,6 +64,7 @@ where
         ));
     };
     match subcommand.as_str() {
+        "triage" => triage::parse_args(program, remaining),
         "checks" => checks::parse_args(program, remaining),
         "for-commit" => for_commit::parse_args(program, remaining),
         "comments" => comments::parse_args(program, remaining),
@@ -83,7 +89,7 @@ where
         _ => Err(pr_argument_error(
             program,
             &format!(
-                "argument subcommand: invalid choice: '{subcommand}' (choose from 'overview', 'comments', 'files', 'reviews', 'review-threads', 'review-thread', 'checks', 'for-commit')"
+                "argument subcommand: invalid choice: '{subcommand}' (choose from 'triage', 'overview', 'comments', 'files', 'reviews', 'review-threads', 'review-thread', 'checks', 'for-commit')"
             ),
         )),
     }
@@ -96,6 +102,7 @@ pub(super) fn execute(
     program: &str,
 ) -> Result<serde_json::Value> {
     let argument_error: fn(&str, &str) -> Exit = match &action {
+        Action::Triage { .. } => triage::argument_error,
         Action::Checks { .. } => checks::argument_error,
         Action::ForCommit { .. } => for_commit::argument_error,
         Action::Comments { .. } => comments::argument_error,
@@ -105,6 +112,9 @@ pub(super) fn execute(
         Action::ReviewThread { .. } => review_thread::argument_error,
         Action::ReviewThreads { .. } => review_threads::argument_error,
     };
+    if let Action::Triage { numbers, author } = &action {
+        return triage::execute(numbers, author.as_deref(), repo, program);
+    }
     if let Action::ForCommit { limit } = &action {
         return for_commit::execute(target_value, repo, *limit, program);
     }
@@ -117,6 +127,7 @@ pub(super) fn execute(
         program,
     )?;
     let data = match action {
+        Action::Triage { .. } => unreachable!("triage returns before resolving a PR target"),
         Action::Checks {
             required,
             diagnostics,
@@ -165,7 +176,7 @@ fn positive_pr_number(value: &str) -> Option<String> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} pr [-h] {{overview,comments,files,reviews,review-threads,review-thread,checks,for-commit}} ..."
+        "usage: {program} pr [-h] {{triage,overview,comments,files,reviews,review-threads,review-thread,checks,for-commit}} ..."
     )
 }
 
@@ -185,7 +196,7 @@ fn missing_subcommand_error(program: &str, target: &str) -> Exit {
 
 fn print_help(program: &str) -> Result<()> {
     let text = format!(
-        "{}\n\npositional arguments:\n  {{overview,comments,files,reviews,review-threads,review-thread,checks,for-commit}}\n    overview        read pull request state and summaries\n    comments        read pull request conversation comments\n    files           list pull request changed files\n    reviews         list pull request review submissions\n    review-threads  list review thread summaries\n    review-thread   read review threads\n    checks          read individual checks and optional diagnostics\n    for-commit      find pull requests associated with a commit SHA\n\noptions:\n  -h, --help  show this help message and exit\n",
+        "{}\n\npositional arguments:\n  {{triage,overview,comments,files,reviews,review-threads,review-thread,checks,for-commit}}\n    triage          read merge decision evidence for multiple pull requests\n    overview        read pull request state and summaries\n    comments        read pull request conversation comments\n    files           list pull request changed files\n    reviews         list pull request review submissions\n    review-threads  list review thread summaries\n    review-thread   read review threads\n    checks          read individual checks and optional diagnostics\n    for-commit      find pull requests associated with a commit SHA\n\noptions:\n  -h, --help  show this help message and exit\n",
         usage(program)
     );
     super::write_stdout(&text)

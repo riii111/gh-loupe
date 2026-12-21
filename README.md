@@ -69,6 +69,8 @@ cd gh-loupe
 ```bash
 PR=https://github.com/OWNER/REPO/pull/123
 
+gh-loupe pr triage --author @me --repo OWNER/REPO
+gh-loupe pr triage 101 102 103 --repo OWNER/REPO
 gh-loupe pr overview "$PR"
 gh-loupe pr review-threads "$PR"
 gh-loupe pr review-thread "$PR" REVIEW_THREAD_ID
@@ -82,6 +84,7 @@ gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
 
 | Command | 取得内容 |
 |---|---|
+| `pr triage` | 複数PRのマージ判断材料 |
 | `pr overview` | PRの状態、review decision、CI集計 |
 | `pr comments` | PR全体へのコメント |
 | `pr files` | PRの変更ファイル一覧 |

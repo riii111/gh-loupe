@@ -349,6 +349,40 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
     Ok(format_checks(checks, options.selection))
 }
 
+pub(super) fn triage_contexts(contexts: &[Value]) -> Result<Value> {
+    let checks = validate_check_contexts(contexts, false)?;
+    let mut passed = 0_u64;
+    let mut failed = 0_u64;
+    let mut pending = 0_u64;
+    let mut problems = Vec::new();
+    for (check, source) in checks.iter().zip(contexts) {
+        let required = source
+            .get("isRequired")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| {
+                Exit::invalid_response("GitHub returned an invalid required check marker")
+            })?;
+        if required {
+            match check.bucket {
+                CheckBucket::Pass | CheckBucket::Skipping => passed += 1,
+                CheckBucket::Fail | CheckBucket::Cancel => failed += 1,
+                CheckBucket::Pending => pending += 1,
+            }
+        }
+        if matches!(
+            check.bucket,
+            CheckBucket::Fail | CheckBucket::Cancel | CheckBucket::Pending
+        ) {
+            problems.push(
+                serde_json::json!({"name":check.name,"state":check.state,"required":required}),
+            );
+        }
+    }
+    Ok(
+        serde_json::json!({"required":{"reported":passed + failed + pending,"passed":passed,"failed":failed,"pending":pending,"completeness":"unconfirmed"},"problems":problems}),
+    )
+}
+
 fn format_checks(mut checks: Vec<Check>, selection: CheckSelection) -> Value {
     let failed_only = matches!(selection, CheckSelection::FailedOnly);
     let summary = failed_only.then(|| summarize_checks(&checks));
