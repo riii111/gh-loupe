@@ -61,51 +61,19 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
 }
 ";
 
-const CHECK_CONTEXTS_QUERY: &str = r"
+const CHECK_CONTEXTS_QUERY: &str = concat!(
+    r"
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      commits(last: 1) {
-        nodes {
-          commit {
-            oid
-            statusCheckRollup {
-              contexts(first: 100, after: $cursor) {
-                nodes {
-                  __typename
-                  ... on CheckRun {
-                    databaseId
-                    name
-                    isRequired(pullRequestNumber: $number)
-                    status
-                    conclusion
-                    startedAt
-                    completedAt
-                    detailsUrl
-                    checkSuite {
-                      workflowRun {
-                        workflow { name }
-                      }
-                    }
-                  }
-                  ... on StatusContext {
-                    context
-                    isRequired(pullRequestNumber: $number)
-                    state
-                    targetUrl
-                    description
-                  }
-                }
-                pageInfo { hasNextPage endCursor }
-              }
-            }
-          }
-        }
-      }
+",
+    include_str!("graphql/check_contexts.graphql"),
+    r"
     }
   }
 }
-";
+"
+);
 
 type FieldValidator = fn(&Value) -> bool;
 
@@ -119,7 +87,7 @@ pub fn pull_request_check_contexts(
     deadline: Instant,
     timeout_message: &str,
 ) -> Result<(String, Vec<Value>)> {
-    let (head, contexts, _) = check_contexts(target, deadline, timeout_message, None)?;
+    let (head, contexts, _) = check_contexts(target, deadline, timeout_message, None, None)?;
     Ok((head, contexts))
 }
 
@@ -130,7 +98,7 @@ pub fn wait_check_contexts(
     expected_head: &str,
 ) -> Result<(String, Vec<Value>, String)> {
     let (head, contexts, merge_state) =
-        check_contexts(target, deadline, timeout_message, Some(expected_head))?;
+        check_contexts(target, deadline, timeout_message, Some(expected_head), None)?;
     Ok((
         head,
         contexts,
@@ -179,6 +147,7 @@ fn check_contexts(
     deadline: Instant,
     timeout_message: &str,
     expected_head: Option<&str>,
+    mut first_page: Option<Value>,
 ) -> Result<(String, Vec<Value>, Option<String>)> {
     let (owner, name) = target
         .repository
@@ -193,25 +162,29 @@ fn check_contexts(
         .map_err(|_| invalid_graphql_response())?;
 
     loop {
-        let variables = json!({
-            "owner": owner,
-            "name": name,
-            "number": number,
-            "cursor": cursor_tracker.cursor(),
-        });
-        let wait_query = expected_head.map(|_| {
-            CHECK_CONTEXTS_QUERY.replace(
-                "pullRequest(number: $number) {",
-                "pullRequest(number: $number) { headRefOid mergeStateStatus",
-            )
-        });
-        let data = query_with_deadline(
-            wait_query.as_deref().unwrap_or(CHECK_CONTEXTS_QUERY),
-            &variables,
-            deadline,
-            timeout_message,
-        )?;
-        let pull_request = pagination::take_value_at(data, &["repository", "pullRequest"])?;
+        let pull_request = if let Some(page) = first_page.take() {
+            page
+        } else {
+            let variables = json!({
+                "owner": owner,
+                "name": name,
+                "number": number,
+                "cursor": cursor_tracker.cursor(),
+            });
+            let wait_query = expected_head.map(|_| {
+                CHECK_CONTEXTS_QUERY.replace(
+                    "pullRequest(number: $number) {",
+                    "pullRequest(number: $number) { headRefOid mergeStateStatus",
+                )
+            });
+            let data = query_with_deadline(
+                wait_query.as_deref().unwrap_or(CHECK_CONTEXTS_QUERY),
+                &variables,
+                deadline,
+                timeout_message,
+            )?;
+            pagination::take_value_at(data, &["repository", "pullRequest"])?
+        };
         if pull_request.is_null() {
             return Err(Exit::runtime(&RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",

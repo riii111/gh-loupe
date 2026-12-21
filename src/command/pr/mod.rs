@@ -18,6 +18,8 @@ pub(super) enum Action {
     Triage {
         numbers: Vec<String>,
         author: Option<String>,
+        exclude_drafts: bool,
+        compact: bool,
     },
     Checks {
         required: bool,
@@ -112,8 +114,21 @@ pub(super) fn execute(
         Action::ReviewThread { .. } => review_thread::argument_error,
         Action::ReviewThreads { .. } => review_threads::argument_error,
     };
-    if let Action::Triage { numbers, author } = &action {
-        return triage::execute(numbers, author.as_deref(), repo, program);
+    if let Action::Triage {
+        numbers,
+        author,
+        exclude_drafts,
+        compact,
+    } = &action
+    {
+        return triage::execute(
+            numbers,
+            author.as_deref(),
+            *exclude_drafts,
+            *compact,
+            repo,
+            program,
+        );
     }
     if let Action::ForCommit { limit } = &action {
         return for_commit::execute(target_value, repo, *limit, program);

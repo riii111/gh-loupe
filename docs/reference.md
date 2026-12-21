@@ -58,8 +58,8 @@ No Issue or comment body is included in `relations`. A malformed or partial rela
 ## Pull request triage
 
 ```shell
-gh-loupe pr triage --author @me [--repo OWNER/REPO]
-gh-loupe pr triage NUMBER... [--repo OWNER/REPO]
+gh-loupe pr triage --author @me [--exclude-drafts] [--compact] [--repo OWNER/REPO]
+gh-loupe pr triage NUMBER... [--compact] [--repo OWNER/REPO]
 ```
 
 Triage returns merge decision evidence for PR numbers or open PRs matching an author. `data.pullRequests` contains successful results and `data.errors` contains per-PR errors with their number. Authentication, network, rate-limit, timeout and GitHub CLI errors fail the whole command. Author search returns at most 100 results; `data.search.totalCount`, `truncated`, and `incompleteResults` describe omissions. For explicit numbers `data.search` is null.
@@ -67,6 +67,21 @@ Triage returns merge decision evidence for PR numbers or open PRs matching an au
 Each PR includes its identity, draft and merge state, base branch, head SHA, review decision, auto-merge request, merge queue entry, unresolved thread count and submitted approvals with their commit SHA. Approval entries are historical evidence and do not establish whether an approval is currently valid. Review bodies and logs are not returned. A head change during collection becomes a per-PR error.
 
 `checks.required` counts reported required checks by outcome. Its `completeness` is `unconfirmed`: absent required checks and an absence of required rules cannot be distinguished from reported checks alone. `checks.problems` lists failed, cancelled and pending checks with their required marker. These results do not determine whether a PR can be merged.
+
+Author search includes drafts by default. `--exclude-drafts` filters them before fetching details and requires `--author`. Search metadata describes the search response. After two seconds, progress appears on stderr if it is a terminal. Stdout remains JSON.
+
+When `mergeStateStatus` is `UNKNOWN`, triage waits 300 ms and reads the merge state once more. A remaining `UNKNOWN` means the state is still undetermined.
+
+With `--compact`, restore omitted fields on **successful PRs only** as follows.
+
+| Omitted field | Value |
+|---|---|
+| `reviewDecision`, `autoMergeRequest`, `mergeQueueEntry` | `null` |
+| `approvals`, `checks.problems` | `[]` |
+| `url` | `https://github.com/{data.repository}/pull/{number}` (only exact matches are omitted) |
+| `checks.required.completeness` | `data.checks.required.completeness`, present only when all successful PRs share a value. Different values stay on each PR. |
+
+A PR in `data.errors` failed retrieval. Search omissions are unobserved. Neither has implied defaults. The standard format keeps all per-PR fields.
 
 ## Pull request checks
 

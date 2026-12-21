@@ -11,7 +11,8 @@ set -Eeuo pipefail
 if [[ -n "${CALLS_FILE:-}" ]]; then printf 'call\n' >> "$CALLS_FILE"; fi
 if [[ "$*" == *search/issues* ]]; then
   [[ "$*" == *'is%3Aopen'* && "$*" == *'author%3A%40me'* && "$*" == *'repo%3Aowner%2Frepo'* && "$*" == *'is%3Apr'* ]]
-  printf '%s\n' '{"total_count":1,"incomplete_results":false,"items":[{"number":1,"title":"PR","html_url":"https://github.com/owner/repo/pull/1","state":"open","updated_at":"2026-01-01T00:00:00Z","draft":false,"pull_request":{}}]}'
+  if [[ "$MODE" == exclude ]]; then [[ "$*" == *'draft%3Afalse'* ]]; else [[ "$*" != *'draft%3Afalse'* ]]; fi
+  printf '%s\n' '{"total_count":1,"incomplete_results":false,"items":[{"number":1,"title":"PR","html_url":"https://github.com/owner/repo/pull/1","state":"open","updated_at":"2026-01-01T00:00:00Z","draft":true,"pull_request":{}}]}'
   exit 0
 fi
 payload="$(cat)"
@@ -23,10 +24,31 @@ if jq -e '.query | contains("reviewsCursor")' <<<"$payload" >/dev/null; then
   cursor="$(jq -r '.variables.reviewsCursor // "first"' <<<"$payload")"
   if [[ "$MODE" == changed-page && "$cursor" == next ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
   if [[ "$cursor" == first && ( "$MODE" == page || "$MODE" == changed-page ) ]]; then next=true; else next=false; fi
-  jq -n --argjson number "$number" --arg head "$head" --argjson next "$next" --arg cursor "$cursor" '{data:{repository:{pullRequest:{number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:false,baseRefName:"main",headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:"BLOCKED",reviewDecision:"APPROVED",autoMergeRequest:null,mergeQueueEntry:null,reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:$head},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+  jq -n --argjson number "$number" --arg head "$head" --argjson next "$next" --arg cursor "$cursor" --arg mode "$MODE" --argjson request "$payload" '
+    {number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:($mode=="draft"),baseRefName:"main",
+     headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:"BLOCKED",reviewDecision:"APPROVED",autoMergeRequest:null,mergeQueueEntry:null,
+     reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:$head},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},
+     reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}
+    | if ($mode|startswith("retry")) then .mergeStateStatus="UNKNOWN" | .mergeable="UNKNOWN" else . end
+    | if $request.variables.includeChecks and ($request.query|contains("contexts(first:")) then
+        .commits={nodes:[{commit:{oid:$head,statusCheckRollup:{contexts:{
+          nodes:[{__typename:"StatusContext",context:"ci",isRequired:true,state:"PENDING",targetUrl:null}],
+          pageInfo:{hasNextPage:($mode=="checks-page" or $mode=="changed-checks"),endCursor:"checks"}}}}}]}
+      else . end
+    | if $mode=="empty" then .reviews.nodes=[] | .reviewDecision=null | .commits.nodes[0].commit.statusCheckRollup=null else . end
+    | {data:{repository:{pullRequest:.}}}'
 elif jq -e '.query | contains("contexts(first:")' <<<"$payload" >/dev/null; then
-  jq -n --arg head "$head" '{data:{repository:{pullRequest:{headRefOid:$head,mergeStateStatus:"BLOCKED",commits:{nodes:[{commit:{oid:$head,statusCheckRollup:{contexts:{nodes:[{__typename:"StatusContext",context:"ci",isRequired:true,state:"PENDING",targetUrl:null}],pageInfo:{hasNextPage:false,endCursor:null}}}}}]}}}}}'
+  if [[ "$MODE" == changed-checks ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+  if [[ "$MODE" == checks-page ]]; then jq -e '.variables.cursor == "checks"' <<<"$payload" >/dev/null; fi
+  jq -n --arg head "$head" '{data:{repository:{pullRequest:{headRefOid:$head,mergeStateStatus:"BLOCKED",commits:{nodes:[{commit:{oid:$head,statusCheckRollup:{contexts:{nodes:[{__typename:"StatusContext",context:"ci2",isRequired:true,state:"PENDING",targetUrl:null}],pageInfo:{hasNextPage:false,endCursor:null}}}}}]}}}}}'
+elif [[ "$MODE" == retry* ]]; then
+  [[ "$payload" == *mergeStateStatus* && "$payload" == *mergeable* ]]
+  if [[ "$MODE" == retry-changed ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+  state=BLOCKED
+  if [[ "$MODE" == retry-unknown ]]; then state=UNKNOWN; fi
+  jq -n --arg head "$head" --arg state "$state" '{data:{repository:{pullRequest:{headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:$state}}}}'
 else
+  [[ "$payload" != *mergeStateStatus* ]]
   if [[ "$MODE" == changed-final ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
   jq -n --arg head "$head" '{data:{repository:{pullRequest:{headRefOid:$head}}}}'
 fi
@@ -38,9 +60,9 @@ assert_json '.data.pullRequests | length == 1' "$tmpdir/out" >/dev/null
 assert_json '.data.errors[0].number == 2 and .data.errors[0].error.kind == "notFound" and .data.pullRequests[0].checks.required.pending == 1 and .data.pullRequests[0].checks.required.completeness == "unconfirmed" and .data.pullRequests[0].checks.problems[0].required == true' "$tmpdir/out" >/dev/null
 MODE=page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '(.data.pullRequests[0].approvals | length) == 2 and .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
-MODE=normal "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
-assert_json '.data.search.totalCount == 1 and (.data.pullRequests | length) == 1' "$tmpdir/out" >/dev/null
-for mode in changed-page changed-final; do
+MODE=draft "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.search.totalCount == 1 and .data.pullRequests[0].isDraft and (.data.pullRequests | length) == 1' "$tmpdir/out" >/dev/null
+for mode in changed-page changed-final changed-checks retry-changed; do
   MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
   assert_json '(.data.pullRequests | length) == 0 and .data.errors[0].number == 1' "$tmpdir/out" >/dev/null
 done
@@ -69,4 +91,28 @@ for option in --repo --help; do
 done
 CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '(.data.pullRequests | length) == 15' "$tmpdir/out" >/dev/null
-test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 45
+test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 30
+test ! -s "$tmpdir/err"
+MODE=checks-page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out"
+assert_json '.data.pullRequests[0].checks.required.pending == 2' "$tmpdir/out" >/dev/null
+for mode in retry retry-unknown; do
+  : >"$tmpdir/calls"
+  CALLS_FILE="$tmpdir/calls" MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out"
+  test "$(wc -l < "$tmpdir/calls")" -eq 2
+  expected=BLOCKED
+  if [[ "$mode" == retry-unknown ]]; then expected=UNKNOWN; fi
+  jq -e --arg state "$expected" '.data.pullRequests[0] | .mergeStateStatus == $state and .mergeable == "MERGEABLE"' "$tmpdir/out" >/dev/null
+done
+: >"$tmpdir/calls"
+CALLS_FILE="$tmpdir/calls" MODE=exclude "$GH_LOUPE_BIN" pr triage --author @me --exclude-drafts --compact --repo owner/repo >"$tmpdir/out"
+test "$(wc -l < "$tmpdir/calls")" -eq 1
+assert_json '.data | .pullRequests == [] and .errors == [] and (has("checks")|not)' "$tmpdir/out" >/dev/null
+status=0
+"$GH_LOUPE_BIN" pr triage 1 --exclude-drafts --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+test "$status" -eq 2
+test ! -s "$tmpdir/out"
+grep -F -- '--exclude-drafts requires --author' "$tmpdir/err" >/dev/null
+MODE=empty "$GH_LOUPE_BIN" pr triage 1 2 3 --compact --repo owner/repo >"$tmpdir/out"
+assert_json '.data | .checks.required.completeness == "unconfirmed" and .errors[0].number == 2 and
+  [.pullRequests[].number] == [1,3] and (.pullRequests[0]|has("url")|not) and .pullRequests[1].url == "https://github.com/owner/repo/pull/1" and
+  all(.pullRequests[]; ([has("approvals"),has("reviewDecision"),has("autoMergeRequest"),has("mergeQueueEntry"),(.checks|has("problems")),(.checks.required|has("completeness"))]|any|not))' "$tmpdir/out" >/dev/null
