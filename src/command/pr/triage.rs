@@ -14,9 +14,14 @@ where
         print_help,
         |option, values| {
             let value = if option == "--author" {
-                Some(values.next().ok_or_else(|| {
-                    argument_error(program, "argument --author: expected one argument")
-                })?)
+                Some(
+                    values
+                        .next()
+                        .filter(|value| !value.starts_with('-'))
+                        .ok_or_else(|| {
+                            argument_error(program, "argument --author: expected one argument")
+                        })?,
+                )
             } else {
                 super::super::exact_long_option_value(option, "--author").map(str::to_owned)
             };
@@ -55,6 +60,7 @@ where
     if let Some(value) = &author
         && value != "@me"
         && (value.is_empty()
+            || value.starts_with('-')
             || !value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-'))

@@ -60,7 +60,9 @@ pub fn execute(repository: &str, numbers: &[String], author: Option<&str>) -> Re
                         .ok_or_else(|| Exit::message("invalid error envelope"))?;
                     if matches!(
                         detail.get("kind").and_then(Value::as_str),
-                        Some("authentication" | "network" | "rateLimited" | "timeout")
+                        Some(
+                            "authentication" | "network" | "rateLimited" | "timeout" | "githubCli"
+                        )
                     ) {
                         return Err(error);
                     }

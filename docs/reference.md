@@ -62,7 +62,7 @@ gh-loupe pr triage --author @me [--repo OWNER/REPO]
 gh-loupe pr triage NUMBER... [--repo OWNER/REPO]
 ```
 
-Triage returns merge decision evidence for PR numbers or open PRs matching an author. `data.pullRequests` contains successful results and `data.errors` contains per-PR errors with their number. Authentication, network, rate-limit and timeout errors fail the whole command. Author search returns at most 100 results; `data.search.totalCount`, `truncated`, and `incompleteResults` describe omissions. For explicit numbers `data.search` is null.
+Triage returns merge decision evidence for PR numbers or open PRs matching an author. `data.pullRequests` contains successful results and `data.errors` contains per-PR errors with their number. Authentication, network, rate-limit, timeout and GitHub CLI errors fail the whole command. Author search returns at most 100 results; `data.search.totalCount`, `truncated`, and `incompleteResults` describe omissions. For explicit numbers `data.search` is null.
 
 Each PR includes its identity, draft and merge state, base branch, head SHA, review decision, auto-merge request, merge queue entry, unresolved thread count and submitted approvals with their commit SHA. Approval entries are historical evidence and do not establish whether an approval is currently valid. Review bodies and logs are not returned. A head change during collection becomes a per-PR error.
 

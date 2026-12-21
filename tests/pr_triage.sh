@@ -10,6 +10,7 @@ cat > "$tmpdir/bin/gh" <<'GH'
 set -Eeuo pipefail
 if [[ -n "${CALLS_FILE:-}" ]]; then printf 'call\n' >> "$CALLS_FILE"; fi
 if [[ "$*" == *search/issues* ]]; then
+  [[ "$*" == *'is%3Aopen'* && "$*" == *'author%3A%40me'* && "$*" == *'repo%3Aowner%2Frepo'* && "$*" == *'is%3Apr'* ]]
   printf '%s\n' '{"total_count":1,"incomplete_results":false,"items":[{"number":1,"title":"PR","html_url":"https://github.com/owner/repo/pull/1","state":"open","updated_at":"2026-01-01T00:00:00Z","draft":false,"pull_request":{}}]}'
   exit 0
 fi
@@ -48,6 +49,24 @@ MODE=network "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tm
 test "$status" -eq 1
 test ! -s "$tmpdir/out"
 assert_json '.error.kind == "network"' "$tmpdir/err" >/dev/null
+for input in numbers author; do
+  status=0
+  if [[ "$input" == numbers ]]; then
+    PATH=/nonexistent "$GH_LOUPE_BIN" pr triage 1 2 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+  else
+    PATH=/nonexistent "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+  fi
+  test "$status" -eq 1
+  test ! -s "$tmpdir/out"
+  assert_json '.error.kind == "githubCli" and (.error.message | contains("failed to execute GitHub CLI"))' "$tmpdir/err" >/dev/null
+done
+for option in --repo --help; do
+  status=0
+  "$GH_LOUPE_BIN" pr triage --repo owner/repo --author "$option" >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+  test "$status" -eq 2
+  test ! -s "$tmpdir/out"
+  grep -F 'argument --author: expected one argument' "$tmpdir/err" >/dev/null
+done
 CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '(.data.pullRequests | length) == 15' "$tmpdir/out" >/dev/null
 test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 45
