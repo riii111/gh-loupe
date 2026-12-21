@@ -12,7 +12,10 @@ if [[ -n "${CALLS_FILE:-}" ]]; then printf 'call\n' >> "$CALLS_FILE"; fi
 if [[ "$*" == *search/issues* ]]; then
   [[ "$*" == *'is%3Aopen'* && "$*" == *'author%3A%40me'* && "$*" == *'repo%3Aowner%2Frepo'* && "$*" == *'is%3Apr'* ]]
   if [[ "$MODE" == exclude ]]; then [[ "$*" == *'draft%3Afalse'* ]]; else [[ "$*" != *'draft%3Afalse'* ]]; fi
-  printf '%s\n' '{"total_count":1,"incomplete_results":false,"items":[{"number":1,"title":"PR","html_url":"https://github.com/owner/repo/pull/1","state":"open","updated_at":"2026-01-01T00:00:00Z","draft":true,"pull_request":{}}]}'
+  jq -n '{total_count:2,incomplete_results:false,items:[1,3 | {
+    number:.,title:"PR",html_url:"https://github.com/owner/repo/pull/\(.)",state:"open",
+    updated_at:"2026-01-01T00:00:00Z",draft:(.==1),pull_request:{}
+  }]}'
   exit 0
 fi
 payload="$(cat)"
@@ -25,7 +28,7 @@ if jq -e '.query | contains("reviewsCursor")' <<<"$payload" >/dev/null; then
   if [[ "$MODE" == changed-page && "$cursor" == next ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
   if [[ "$cursor" == first && ( "$MODE" == page || "$MODE" == changed-page ) ]]; then next=true; else next=false; fi
   jq -n --argjson number "$number" --arg head "$head" --argjson next "$next" --arg cursor "$cursor" --arg mode "$MODE" --argjson request "$payload" '
-    {number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:($mode=="draft"),baseRefName:"main",
+    {number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:($mode=="draft" and $number==1),baseRefName:"main",
      headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:"BLOCKED",reviewDecision:"APPROVED",autoMergeRequest:null,mergeQueueEntry:null,
      reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:$head},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},
      reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}
@@ -61,7 +64,7 @@ assert_json '.data.errors[0].number == 2 and .data.errors[0].error.kind == "notF
 MODE=page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '(.data.pullRequests[0].approvals | length) == 2 and .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
 MODE=draft "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
-assert_json '.data.search.totalCount == 1 and .data.pullRequests[0].isDraft and (.data.pullRequests | length) == 1' "$tmpdir/out" >/dev/null
+assert_json '.data.search.totalCount == 2 and .data.pullRequests[0].isDraft and [.data.pullRequests[].number] == [1,3]' "$tmpdir/out" >/dev/null
 for mode in changed-page changed-final changed-checks retry-changed; do
   MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
   assert_json '(.data.pullRequests | length) == 0 and .data.errors[0].number == 1' "$tmpdir/out" >/dev/null
@@ -105,8 +108,10 @@ for mode in retry retry-unknown; do
 done
 : >"$tmpdir/calls"
 CALLS_FILE="$tmpdir/calls" MODE=exclude "$GH_LOUPE_BIN" pr triage --author @me --exclude-drafts --compact --repo owner/repo >"$tmpdir/out"
-test "$(wc -l < "$tmpdir/calls")" -eq 1
-assert_json '.data | .pullRequests == [] and .errors == [] and (has("checks")|not)' "$tmpdir/out" >/dev/null
+test "$(wc -l < "$tmpdir/calls")" -eq 3
+assert_json '.data | [.pullRequests[].number] == [3] and .errors == []' "$tmpdir/out" >/dev/null
+MODE=normal "$GH_LOUPE_BIN" pr triage 2 --compact --repo owner/repo >"$tmpdir/out"
+assert_json '.data | .pullRequests == [] and .errors[0].number == 2 and (has("checks")|not)' "$tmpdir/out" >/dev/null
 status=0
 "$GH_LOUPE_BIN" pr triage 1 --exclude-drafts --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
 test "$status" -eq 2
