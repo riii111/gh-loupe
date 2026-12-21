@@ -204,20 +204,29 @@ fn verify_head(target: &Target, pr: &mut Value, deadline: Instant) -> Result<()>
             target.repository, target.number
         ))));
     }
-    if latest
+    update_state(pr, latest, true)
+}
+
+fn update_state(pr: &mut Value, latest: &Value, include_state: bool) -> Result<()> {
+    if pr
         .get("headRefOid")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?
-        != head
+        != latest
+            .get("headRefOid")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?
     {
         return Err(changed_head());
     }
-    for key in ["mergeable", "mergeStateStatus"] {
-        pr[key] = latest
-            .get(key)
-            .filter(|v| v.is_string())
-            .ok_or_else(invalid)?
-            .clone();
+    if include_state {
+        for key in ["mergeable", "mergeStateStatus"] {
+            pr[key] = latest
+                .get(key)
+                .filter(|v| v.is_string())
+                .ok_or_else(invalid)?
+                .clone();
+        }
     }
     Ok(())
 }

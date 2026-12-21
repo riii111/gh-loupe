@@ -1,8 +1,8 @@
 use std::fmt::Write;
 
 use super::{
-    Duration, Exit, Instant, Result, RuntimeError, Target, Value, changed_head, collect, invalid,
-    json, pagination,
+    Duration, Exit, Instant, Result, RuntimeError, Target, Value, collect, invalid, json,
+    pagination, update_state,
 };
 use crate::github::graphql::query_with_deadline;
 
@@ -105,30 +105,6 @@ pub fn fetch_batch(
         }
     }
     Ok(results)
-}
-
-fn update_state(pr: &mut Value, latest: &Value, include_state: bool) -> Result<()> {
-    if pr
-        .get("headRefOid")
-        .and_then(Value::as_str)
-        .ok_or_else(invalid)?
-        != latest
-            .get("headRefOid")
-            .and_then(Value::as_str)
-            .ok_or_else(invalid)?
-    {
-        return Err(changed_head());
-    }
-    if include_state {
-        for key in ["mergeable", "mergeStateStatus"] {
-            pr[key] = latest
-                .get(key)
-                .filter(|v| v.is_string())
-                .ok_or_else(invalid)?
-                .clone();
-        }
-    }
-    Ok(())
 }
 
 fn is_individual(e: &Exit) -> bool {
