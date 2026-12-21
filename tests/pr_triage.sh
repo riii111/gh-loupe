@@ -22,6 +22,28 @@ payload="$(cat)"
 number="$(jq -r '.variables.number' <<<"$payload")"
 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 if [[ "$MODE" == network ]]; then printf 'network connection refused\n' >&2; exit 1; fi
+if [[ "$payload" == *'p0:pullRequest'* ]]; then
+  if jq -e '.variables | any(. == 2)' <<<"$payload" >/dev/null; then
+    printf 'gh: Could not resolve to a PullRequest with the number of 2.\n' >&2
+    exit 1
+  fi
+  jq --arg head "$head" --arg mode "$MODE" '
+    .query as $q | ($q|contains("reviews(first:")) as $details |
+    .variables | to_entries | map(select(.key|test("^n[0-9]+$")) |
+      .value as $n | .key as $key | ("p"+$key[1:]) as $alias |
+      ($q|split($alias+":pullRequest(")[1]|split("}")[0]|contains("mergeStateStatus")) as $state |
+      {key:$alias,value:({number:$n,headRefOid:$head}
+        + (if $state then {mergeable:"MERGEABLE",mergeStateStatus:(if $mode=="mixed" and $n==9 and ($q|contains("p0:pullRequest(number:$n0){number headRefOid mergeable")) then "UNKNOWN" else "BLOCKED" end)} else {} end)
+        + (if $details then
+            if ($q|contains("isRequired(pullRequestNumber: $"+$key+")")|not) then error("wrong PR") else
+            {title:"PR",url:"link",baseRefName:"main",isDraft:false,reviewDecision:null,autoMergeRequest:null,mergeQueueEntry:null,
+             reviews:{nodes:[],pageInfo:{hasNextPage:($mode=="mixed" and $n==4),endCursor:"next"}},
+             reviewThreads:{nodes:[],pageInfo:{hasNextPage:false}},
+             commits:{nodes:[{commit:{oid:$head,statusCheckRollup:null}}]}} end
+           elif $mode=="mixed" and $n==7 and ($state|not) then {headRefOid:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+           else {} end))}) | {data:{repository:from_entries}}' <<<"$payload"
+  exit 0
+fi
 if [[ "$number" == 2 ]]; then printf '%s\n' '{"data":{"repository":{"pullRequest":null}}}'; exit 0; fi
 if jq -e '.query | contains("reviewsCursor")' <<<"$payload" >/dev/null; then
   cursor="$(jq -r '.variables.reviewsCursor // "first"' <<<"$payload")"
@@ -94,7 +116,7 @@ for option in --repo --help; do
 done
 CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '(.data.pullRequests | length) == 15' "$tmpdir/out" >/dev/null
-test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 30
+test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 6
 test ! -s "$tmpdir/err"
 MODE=checks-page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out"
 assert_json '.data.pullRequests[0].checks.required.pending == 2' "$tmpdir/out" >/dev/null
@@ -121,3 +143,12 @@ MODE=empty "$GH_LOUPE_BIN" pr triage 1 2 3 --compact --repo owner/repo >"$tmpdir
 assert_json '.data | .checks.required.completeness == "unconfirmed" and .errors[0].number == 2 and
   [.pullRequests[].number] == [1,3] and (.pullRequests[0]|has("url")|not) and .pullRequests[1].url == "https://github.com/owner/repo/pull/1" and
   all(.pullRequests[]; ([has("approvals"),has("reviewDecision"),has("autoMergeRequest"),has("mergeQueueEntry"),(.checks|has("problems")),(.checks.required|has("completeness"))]|any|not))' "$tmpdir/out" >/dev/null
+: >"$tmpdir/calls"
+CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 --repo owner/repo >"$tmpdir/out"
+test "$(wc -l < "$tmpdir/calls")" -eq 6
+assert_json '[.data.pullRequests[].number] == [1,3,4,5,6,7,8,9,10,11]' "$tmpdir/out"
+MODE=mixed "$GH_LOUPE_BIN" pr triage 1 2 3 4 5 6 7 8 9 10 --repo owner/repo >"$tmpdir/out"
+assert_json '.data | [.pullRequests[].number] == [1,3,4,5,6,8,9,10] and
+  [.errors[].number] == [2,7] and .errors[0].error.kind == "notFound" and
+  .errors[1].error.kind == "invalidResponse" and .pullRequests[2].approvals[0].author == "next" and
+  .pullRequests[6].mergeStateStatus == "BLOCKED"' "$tmpdir/out"

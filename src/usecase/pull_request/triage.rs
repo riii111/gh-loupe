@@ -43,25 +43,35 @@ pub fn execute(
     let mut results = Vec::new();
     let mut errors = Vec::new();
     progress(0, numbers.len());
-    for batch in numbers.chunks(4) {
+    for batch in numbers.chunks(4 * graphql::triage::WIDTH) {
+        let width = if batch.len() <= 4 {
+            1
+        } else {
+            graphql::triage::WIDTH
+        };
+        let parallel_state = batch.len() > width && batch.len() <= 2 * width;
         let fetched = std::thread::scope(|scope| {
             let mut handles = Vec::new();
-            for number in batch {
+            for group in batch.chunks(width) {
                 handles.push(scope.spawn(move || {
-                    let target = Target {
-                        repository: repository.to_owned(),
-                        number: number.to_owned(),
-                    };
-                    fetch(&target)
+                    if let [number] = group {
+                        let target = Target {
+                            repository: repository.to_owned(),
+                            number: number.clone(),
+                        };
+                        return Ok(vec![graphql::triage::fetch(&target)]);
+                    }
+                    graphql::triage::fetch_batch(repository, group, parallel_state)
                 }));
             }
-            handles
-                .into_iter()
-                .map(|handle| handle.join().expect("triage worker must not panic"))
-                .collect::<Vec<_>>()
-        });
+            let mut rows = Vec::new();
+            for h in handles {
+                rows.extend(h.join().expect("triage worker must not panic")?);
+            }
+            Ok::<_, Exit>(rows)
+        })?;
         for (number, result) in batch.iter().zip(fetched) {
-            match result {
+            match result.and_then(format_pr) {
                 Ok(pr) => results.push(pr),
                 Err(error) => {
                     let envelope: Value = serde_json::from_str(error.stderr_line())
@@ -88,8 +98,7 @@ pub fn execute(
     )
 }
 
-fn fetch(target: &Target) -> Result<Value> {
-    let (mut pr, contexts) = graphql::triage::fetch(target)?;
+fn format_pr((mut pr, contexts): (Value, Vec<Value>)) -> Result<Value> {
     pr["checks"] = super::checks::triage_contexts(&contexts)?;
     Ok(pr)
 }
