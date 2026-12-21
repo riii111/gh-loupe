@@ -12,7 +12,7 @@ GitHubの定型的な読み取りには`gh-loupe`を使い、必要な情報だ�
 
 ## Version
 
-Required gh-loupe version: 0.14.0
+Required gh-loupe version: 0.15.0
 
 installerはSkillの`VERSION`、Cargo packageのversion、生成したbinaryの`gh-loupe --version`を照合する。binaryとSkillの互換性はinstallerが保証するため、セッション開始時や正常な取得の前に`gh-loupe --version`を実行しない。
 
@@ -22,7 +22,7 @@ installerはSkillの`VERSION`、Cargo packageのversion、生成したbinaryの`
 - 期待するfieldが応答にない。
 - `schemaVersion`がこのSkillで認識できない。
 
-versionが`0.14.0`以上なら、該当commandの入力・応答仕様を確認する。versionが古い、または取得できないなら、installerを再実行してbinaryとSkillを更新してからcommandを再試行する。
+versionが`0.15.0`以上なら、該当commandの入力・応答仕様を確認する。versionが古い、または取得できないなら、installerを再実行してbinaryとSkillを更新してからcommandを再試行する。
 
 ## Commands
 
@@ -45,7 +45,8 @@ versionが`0.14.0`以上なら、該当commandの入力・応答仕様を確認�
 
 ## Retrieval policy
 
-- マージ判断では、まず`pr triage`で対象を確認し、必要なPRだけ詳細を取得する。`errors`と検索の省略・不完全状態を確認する。必須チェックの集計は報告済み分であり、承認の有効性やマージ可否を示さない。
+- マージ判断では、まず`pr triage --compact`で対象を確認し、必要なPRだけ詳細を取得する。作者指定でDraftを除くときは`--exclude-drafts`を付ける。
+- `errors`と検索の省略・不完全状態を確認する。成功したPRで省略された承認・問題の一覧は空配列、レビュー判定・自動マージ・キューはnull。必須チェックの網羅性は個別の値か共通の`data.checks.required.completeness`を見る。報告済みのチェックや承認履歴だけではマージ可否は確定しない。
 - 状態・件数は`overview`、他は目的のコマンドから始める。検索・逆引きはリポジトリを指定する。
 - 直近のコメント・レビューは`--limit N`で取得し、`truncated`で省略の有無を確認する。
 - 未解決スレッドは一覧から選ぶ。本文・解決済みスレッド・折り畳み内・差分は必要時だけ取得する。

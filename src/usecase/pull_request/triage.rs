@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use serde_json::{Value, json};
 
 use crate::error::{Exit, Result};
@@ -7,15 +5,27 @@ use crate::github::graphql;
 use crate::model::Target;
 use crate::usecase::search;
 
-pub fn execute(repository: &str, numbers: &[String], author: Option<&str>) -> Result<Value> {
+pub fn execute(
+    repository: &str,
+    numbers: &[String],
+    author: Option<&str>,
+    exclude_drafts: bool,
+    progress: impl Fn(usize, usize),
+) -> Result<Value> {
     let (numbers, search_metadata) = if let Some(author) = author {
-        let result = search::pull_requests(repository, &format!("is:open author:{author}"), 100)?;
+        let draft_filter = if exclude_drafts { " draft:false" } else { "" };
+        let result = search::pull_requests(
+            repository,
+            &format!("is:open author:{author}{draft_filter}"),
+            100,
+        )?;
         let items = result
             .get("pullRequests")
             .and_then(Value::as_array)
             .ok_or_else(|| Exit::invalid_response("GitHub returned invalid search results"))?;
         let numbers = items
             .iter()
+            .filter(|item| !exclude_drafts || item["isDraft"] == false)
             .map(|item| {
                 item.get("number")
                     .and_then(Value::as_u64)
@@ -32,6 +42,7 @@ pub fn execute(repository: &str, numbers: &[String], author: Option<&str>) -> Re
     };
     let mut results = Vec::new();
     let mut errors = Vec::new();
+    progress(0, numbers.len());
     for batch in numbers.chunks(4) {
         let fetched = std::thread::scope(|scope| {
             let mut handles = Vec::new();
@@ -70,6 +81,7 @@ pub fn execute(repository: &str, numbers: &[String], author: Option<&str>) -> Re
                 }
             }
         }
+        progress(results.len() + errors.len(), numbers.len());
     }
     Ok(
         json!({"repository":repository,"pullRequests":results,"errors":errors,"search":search_metadata}),
@@ -77,29 +89,7 @@ pub fn execute(repository: &str, numbers: &[String], author: Option<&str>) -> Re
 }
 
 fn fetch(target: &Target) -> Result<Value> {
-    let mut pr = graphql::triage::fetch(target)?;
-    let head = pr
-        .get("headRefOid")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Exit::invalid_response("GitHub returned invalid head"))?
-        .to_owned();
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let (actual, contexts, _) =
-        graphql::wait_check_contexts(target, deadline, "triage timed out", &head)?;
-    if actual != head {
-        return Err(Exit::invalid_response(
-            "pull request head changed while collecting triage data",
-        ));
-    }
-    let checks = super::checks::triage_contexts(&contexts)?;
-    let final_head = graphql::pull_request_head(target, deadline, "triage timed out")?;
-    if final_head != head {
-        return Err(Exit::invalid_response(
-            "pull request head changed while collecting triage data",
-        ));
-    }
-    pr.as_object_mut()
-        .ok_or_else(|| Exit::invalid_response("GitHub returned invalid PR"))?
-        .insert("checks".to_owned(), checks);
+    let (mut pr, contexts) = graphql::triage::fetch(target)?;
+    pr["checks"] = super::checks::triage_contexts(&contexts)?;
     Ok(pr)
 }

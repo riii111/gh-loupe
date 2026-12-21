@@ -69,7 +69,7 @@ cd gh-loupe
 ```bash
 PR=https://github.com/OWNER/REPO/pull/123
 
-gh-loupe pr triage --author @me --repo OWNER/REPO
+gh-loupe pr triage --author @me --exclude-drafts --compact --repo OWNER/REPO
 gh-loupe pr triage 101 102 103 --repo OWNER/REPO
 gh-loupe pr overview "$PR"
 gh-loupe pr review-threads "$PR"
@@ -79,6 +79,9 @@ gh-loupe pr checks --failed-only --failed-diagnostics "$PR"
 gh-loupe pr checks "$PR" --wait --head current
 gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
 ```
+
+マージ候補の確認には `pr triage` を使います。作者指定では既定で Draft も含みます。`--exclude-drafts` で Draft を除外できます。
+AI に渡す JSON を短くするには `--compact` を付けます。[省略した項目の読み方](docs/reference.md#pull-request-triage)を参照してください。
 
 各コマンドのオプションは、`gh-loupe pr checks --help` のようにコマンドの末尾に `--help` を付けて確認できます。
 
