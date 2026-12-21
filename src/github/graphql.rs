@@ -12,6 +12,7 @@ pub mod issue_relations;
 mod pagination;
 pub mod review_thread;
 pub mod review_threads;
+pub mod triage;
 
 pub use files::pull_request_files;
 

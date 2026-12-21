@@ -9,6 +9,7 @@ pub mod overview;
 pub mod review_thread;
 pub mod review_threads;
 pub mod reviews;
+pub mod triage;
 
 fn required_field<'a>(value: &'a Value, field: &str) -> Result<&'a Value> {
     value

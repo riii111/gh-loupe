@@ -55,6 +55,19 @@ Each list has this shape:
 
 No Issue or comment body is included in `relations`. A malformed or partial relation response, including a GraphQL error, fails the command without emitting partial JSON.
 
+## Pull request triage
+
+```shell
+gh-loupe pr triage --author @me [--repo OWNER/REPO]
+gh-loupe pr triage NUMBER... [--repo OWNER/REPO]
+```
+
+Triage returns merge decision evidence for PR numbers or open PRs matching an author. `data.pullRequests` contains successful results and `data.errors` contains per-PR errors with their number. Authentication, network, rate-limit and timeout errors fail the whole command. Author search returns at most 100 results; `data.search.totalCount`, `truncated`, and `incompleteResults` describe omissions. For explicit numbers `data.search` is null.
+
+Each PR includes its identity, draft and merge state, base branch, head SHA, review decision, auto-merge request, merge queue entry, unresolved thread count and submitted approvals with their commit SHA. Approval entries are historical evidence and do not establish whether an approval is currently valid. Review bodies and logs are not returned. A head change during collection becomes a per-PR error.
+
+`checks.required` counts reported required checks by outcome. Its `completeness` is `unconfirmed`: absent required checks and an absence of required rules cannot be distinguished from reported checks alone. `checks.problems` lists failed, cancelled and pending checks with their required marker. These results do not determine whether a PR can be merged.
+
 ## Pull request checks
 
 ```shell

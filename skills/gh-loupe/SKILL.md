@@ -28,6 +28,7 @@ versionが`0.13.3`以上なら、該当commandの入力・応答仕様を確認�
 
 | 目的 | Command |
 |---|---|
+| 複数PRのマージ判断材料 | `gh-loupe pr triage --author @me` または `gh-loupe pr triage NUMBER...` |
 | PRの状態とCI集計 | `gh-loupe pr overview TARGET` |
 | PR全体のConversation comment | `gh-loupe pr comments TARGET` |
 | 変更ファイル一覧 | `gh-loupe pr files TARGET` |
@@ -44,6 +45,7 @@ versionが`0.13.3`以上なら、該当commandの入力・応答仕様を確認�
 
 ## Retrieval policy
 
+- `pr triage`の`errors`と検索の省略・不完全状態を確認する。必須チェックの集計は報告済み分であり、承認の有効性やマージ可否を示さない。
 - 状態・件数は`overview`、他は目的のコマンドから始める。検索・逆引きはリポジトリを指定する。
 - 直近のコメント・レビューは`--limit N`で取得し、`truncated`で省略の有無を確認する。
 - 未解決スレッドは一覧から選ぶ。本文・解決済みスレッド・折り畳み内・差分は必要時だけ取得する。

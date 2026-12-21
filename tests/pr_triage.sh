@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+source "$repo_root/tests/assertions.sh"
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-triage.XXXXXX")"
+trap 'rm -f "$tmpdir/bin/gh" "$tmpdir/out" "$tmpdir/err" "$tmpdir/calls"; rmdir "$tmpdir/bin" "$tmpdir"' EXIT
+mkdir "$tmpdir/bin"
+cat > "$tmpdir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ -n "${CALLS_FILE:-}" ]]; then printf 'call\n' >> "$CALLS_FILE"; fi
+if [[ "$*" == *search/issues* ]]; then
+  printf '%s\n' '{"total_count":1,"incomplete_results":false,"items":[{"number":1,"title":"PR","html_url":"https://github.com/owner/repo/pull/1","state":"open","updated_at":"2026-01-01T00:00:00Z","draft":false,"pull_request":{}}]}'
+  exit 0
+fi
+payload="$(cat)"
+number="$(jq -r '.variables.number' <<<"$payload")"
+head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+if [[ "$MODE" == network ]]; then printf 'network connection refused\n' >&2; exit 1; fi
+if [[ "$number" == 2 ]]; then printf '%s\n' '{"data":{"repository":{"pullRequest":null}}}'; exit 0; fi
+if jq -e '.query | contains("reviewsCursor")' <<<"$payload" >/dev/null; then
+  cursor="$(jq -r '.variables.reviewsCursor // "first"' <<<"$payload")"
+  if [[ "$MODE" == changed-page && "$cursor" == next ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+  if [[ "$cursor" == first && ( "$MODE" == page || "$MODE" == changed-page ) ]]; then next=true; else next=false; fi
+  jq -n --argjson number "$number" --arg head "$head" --argjson next "$next" --arg cursor "$cursor" '{data:{repository:{pullRequest:{number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:false,baseRefName:"main",headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:"BLOCKED",reviewDecision:"APPROVED",autoMergeRequest:null,mergeQueueEntry:null,reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:$head},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+elif jq -e '.query | contains("contexts(first:")' <<<"$payload" >/dev/null; then
+  jq -n --arg head "$head" '{data:{repository:{pullRequest:{headRefOid:$head,mergeStateStatus:"BLOCKED",commits:{nodes:[{commit:{oid:$head,statusCheckRollup:{contexts:{nodes:[{__typename:"StatusContext",context:"ci",isRequired:true,state:"PENDING",targetUrl:null}],pageInfo:{hasNextPage:false,endCursor:null}}}}}]}}}}}'
+else
+  if [[ "$MODE" == changed-final ]]; then head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+  jq -n --arg head "$head" '{data:{repository:{pullRequest:{headRefOid:$head}}}}'
+fi
+GH
+chmod +x "$tmpdir/bin/gh"
+export PATH="$tmpdir/bin:$PATH"
+MODE=normal "$GH_LOUPE_BIN" pr triage 1 2 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.pullRequests | length == 1' "$tmpdir/out" >/dev/null
+assert_json '.data.errors[0].number == 2 and .data.errors[0].error.kind == "notFound" and .data.pullRequests[0].checks.required.pending == 1 and .data.pullRequests[0].checks.required.completeness == "unconfirmed" and .data.pullRequests[0].checks.problems[0].required == true' "$tmpdir/out" >/dev/null
+MODE=page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '(.data.pullRequests[0].approvals | length) == 2 and .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
+MODE=normal "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '.data.search.totalCount == 1 and (.data.pullRequests | length) == 1' "$tmpdir/out" >/dev/null
+for mode in changed-page changed-final; do
+  MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+  assert_json '(.data.pullRequests | length) == 0 and .data.errors[0].number == 1' "$tmpdir/out" >/dev/null
+done
+status=0
+MODE=network "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+test "$status" -eq 1
+test ! -s "$tmpdir/out"
+assert_json '.error.kind == "network"' "$tmpdir/err" >/dev/null
+CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+assert_json '(.data.pullRequests | length) == 15' "$tmpdir/out" >/dev/null
+test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 45
