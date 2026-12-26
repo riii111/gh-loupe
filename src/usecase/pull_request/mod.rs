@@ -2,27 +2,15 @@ use serde_json::Value;
 
 use crate::error::{Exit, Result};
 
+use super::{required_field, required_string_field, string_value};
+
 pub mod checks;
-pub mod comments;
 pub mod files;
 pub mod overview;
 pub mod review_thread;
 pub mod review_threads;
 pub mod reviews;
 pub mod triage;
-
-fn required_field<'a>(value: &'a Value, field: &str) -> Result<&'a Value> {
-    value
-        .get(field)
-        .ok_or_else(|| Exit::invalid_response(format!("GitHub response omitted {field}")))
-}
-
-fn required_string_field<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
-    let value = required_field(value, field)?;
-    value
-        .as_str()
-        .ok_or_else(|| Exit::invalid_response(format!("GitHub field {field} must be a string")))
-}
 
 fn string_field<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
     value
@@ -44,10 +32,4 @@ fn nullable_location(value: &Value, field: &str) -> Result<Value> {
         )));
     }
     Ok(value.clone())
-}
-
-fn string_value<'a>(value: &'a Value, field: &str) -> &'a str {
-    value[field]
-        .as_str()
-        .expect("projected comment string was validated")
 }

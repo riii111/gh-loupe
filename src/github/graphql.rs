@@ -111,6 +111,37 @@ pub fn pull_request_head(
     deadline: Instant,
     timeout_message: &str,
 ) -> Result<String> {
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
+    let pr = fetch_pull_request(target, query, deadline, timeout_message)?;
+    let head = pr_head_oid(&pr)?;
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid_graphql_response());
+    }
+    Ok(head.to_ascii_lowercase())
+}
+
+pub fn diagnostic_head(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+    expected: &str,
+) -> Result<String> {
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid commits(last: 1) { nodes { commit { oid } } } } } }";
+    let pr = fetch_pull_request(target, query, deadline, timeout_message)?;
+    let head = pr_head_oid(&pr)?;
+    if head != expected {
+        return Ok(head.to_owned());
+    }
+    let commit = latest_commit(pr)?;
+    commit_oid(&commit)
+}
+
+fn fetch_pull_request(
+    target: &Target,
+    query: &'static str,
+    deadline: Instant,
+    timeout_message: &str,
+) -> Result<Value> {
     let (owner, name) = target
         .repository
         .split_once('/')
@@ -119,27 +150,42 @@ pub fn pull_request_head(
         .number
         .parse::<i32>()
         .map_err(|_| invalid_graphql_response())?;
-    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
     let data = query_with_deadline(
         query,
         &json!({"owner": owner, "name": name, "number": number}),
         deadline,
         timeout_message,
     )?;
-    let pr = pagination::value_at(&data, &["repository", "pullRequest"])?;
+    let pr = pagination::take_value_at(data, &["repository", "pullRequest"])?;
     if pr.is_null() {
-        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+        return Err(Exit::Runtime(RuntimeError::not_found(format!(
             "pull request not found: {}#{}",
             target.repository, target.number
         ))));
     }
-    let head = pagination::value_at(pr, &["headRefOid"])?
+    Ok(pr)
+}
+
+fn pr_head_oid(pr: &Value) -> Result<&str> {
+    pagination::value_at(pr, &["headRefOid"])?
         .as_str()
-        .ok_or_else(invalid_graphql_response)?;
-    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid_graphql_response());
-    }
-    Ok(head.to_ascii_lowercase())
+        .ok_or_else(invalid_graphql_response)
+}
+
+fn latest_commit(pull_request: Value) -> Result<Value> {
+    let mut commits = pagination::take_value_at(pull_request, &["commits"])?;
+    pagination::take_nodes(&mut commits)?
+        .into_iter()
+        .next()
+        .and_then(|mut node| node.as_object_mut()?.shift_remove("commit"))
+        .ok_or_else(invalid_graphql_response)
+}
+
+fn commit_oid(commit: &Value) -> Result<String> {
+    pagination::value_at(commit, &["oid"])?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(invalid_graphql_response)
 }
 
 fn check_contexts(
@@ -186,15 +232,13 @@ fn check_contexts(
             pagination::take_value_at(data, &["repository", "pullRequest"])?
         };
         if pull_request.is_null() {
-            return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
         }
         let merge_state = if let Some(expected) = expected_head {
-            let actual = pagination::value_at(&pull_request, &["headRefOid"])?
-                .as_str()
-                .ok_or_else(invalid_graphql_response)?;
+            let actual = pr_head_oid(&pull_request)?;
             let state = pagination::value_at(&pull_request, &["mergeStateStatus"])?
                 .as_str()
                 .ok_or_else(invalid_graphql_response)?
@@ -206,16 +250,8 @@ fn check_contexts(
         } else {
             None
         };
-        let mut commits = pagination::take_value_at(pull_request, &["commits"])?;
-        let commit = pagination::take_nodes(&mut commits)?
-            .into_iter()
-            .next()
-            .and_then(|mut node| node.as_object_mut()?.shift_remove("commit"))
-            .ok_or_else(invalid_graphql_response)?;
-        let current_oid = pagination::value_at(&commit, &["oid"])?
-            .as_str()
-            .ok_or_else(invalid_graphql_response)?
-            .to_owned();
+        let commit = latest_commit(pull_request)?;
+        let current_oid = commit_oid(&commit)?;
         if head_oid
             .as_deref()
             .is_some_and(|expected| expected != current_oid.as_str())
@@ -271,7 +307,7 @@ pub fn pull_request_overview(target: &Target, include_body: bool) -> Result<(Val
         let data = query(document, &variables)?;
         let mut current = pagination::take_value_at(data, &["repository", "pullRequest"])?;
         if current.is_null() {
-            return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
@@ -344,9 +380,9 @@ fn execute_query(
 
 fn graphql_response(response: Value) -> Result<QueryResponse> {
     let Value::Object(mut response) = response else {
-        return Err(Exit::runtime(&RuntimeError::invalid_response(
+        return Err(Exit::invalid_response(
             "GitHub returned a GraphQL response without data",
-        )));
+        ));
     };
     if let Some(errors) = response.shift_remove("errors") {
         return Ok(QueryResponse::Errors(errors));
@@ -354,11 +390,7 @@ fn graphql_response(response: Value) -> Result<QueryResponse> {
     response
         .shift_remove("data")
         .map(QueryResponse::Data)
-        .ok_or_else(|| {
-            Exit::runtime(&RuntimeError::invalid_response(
-                "GitHub returned a GraphQL response without data",
-            ))
-        })
+        .ok_or_else(|| Exit::invalid_response("GitHub returned a GraphQL response without data"))
 }
 
 pub(super) fn graphql_error(errors: &Value) -> Exit {
@@ -368,7 +400,7 @@ pub(super) fn graphql_error(errors: &Value) -> Exit {
         .and_then(|error| error.get("type"))
         .and_then(Value::as_str)
         .map_or(ErrorKind::GitHubCli, graphql_error_kind);
-    Exit::runtime(&RuntimeError {
+    Exit::Runtime(RuntimeError {
         kind,
         message: graphql_error_message(errors),
         retryable: kind == ErrorKind::RateLimited,
@@ -433,7 +465,5 @@ fn bool_or_null(value: &Value) -> bool {
 }
 
 pub(super) fn invalid_graphql_response() -> Exit {
-    Exit::runtime(&RuntimeError::invalid_response(
-        "GitHub returned an invalid GraphQL response",
-    ))
+    Exit::invalid_response("GitHub returned an invalid GraphQL response")
 }

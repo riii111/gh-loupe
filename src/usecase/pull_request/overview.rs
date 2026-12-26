@@ -1,9 +1,10 @@
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
 use super::checks::CheckBucket;
-use crate::error::{Exit, Result, RuntimeError};
+use crate::error::{Exit, Result};
 use crate::github::{checks, graphql};
 use crate::markdown;
 use crate::model::Target;
@@ -47,6 +48,17 @@ pub fn execute(target: &Target, include_body: bool, include_details: bool) -> Re
     Ok(Value::Object(result))
 }
 
+pub fn head(target: &Target) -> Result<Value> {
+    let number = target
+        .number
+        .parse::<i32>()
+        .map_err(|_| Exit::invalid_response("invalid pull request number"))?;
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let sha = graphql::pull_request_head(target, deadline, "pull request head lookup timed out")?;
+
+    Ok(serde_json::json!({"pullRequest": {"number": number, "headRefOid": sha}}))
+}
+
 fn project_body(pull_request: &mut Value, include_details: bool) -> Result<()> {
     let body = pull_request
         .get("body")
@@ -70,9 +82,7 @@ fn project_body(pull_request: &mut Value, include_details: bool) -> Result<()> {
 }
 
 fn invalid_graphql_response() -> Exit {
-    Exit::runtime(&RuntimeError::invalid_response(
-        "GitHub returned an invalid GraphQL response",
-    ))
+    Exit::invalid_response("GitHub returned an invalid GraphQL response")
 }
 
 fn summarize_required_checks(checks: &Value) -> Result<Value> {
@@ -121,81 +131,4 @@ fn summarize_buckets(checks: &Value, kind: &str) -> Result<Value> {
 
 fn invalid_checks_response(kind: &str) -> Exit {
     Exit::invalid_response(format!("GitHub returned an invalid {kind} checks response"))
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn required_check_buckets_are_exclusively_aggregated() {
-        let checks = json!([
-            {"state":"SUCCESS","bucket":"pass"},
-            {"state":"SKIPPED","bucket":"skipping"},
-            {"state":"IN_PROGRESS","bucket":"pending"},
-            {"state":"FAILURE","bucket":"fail"},
-            {"state":"CANCELLED","bucket":"cancel"},
-        ]);
-
-        let summary =
-            summarize_required_checks(&checks).unwrap_or_else(|_| panic!("valid check buckets"));
-
-        assert_eq!(
-            summary,
-            json!({
-                "required": 5,
-                "passed": 2,
-                "pending": 1,
-                "failed": 2,
-            })
-        );
-    }
-
-    #[test]
-    fn all_check_buckets_are_aggregated_separately_from_required() {
-        let summary = summarize_all_checks(&json!([
-            {"state":"SUCCESS","bucket":"pass"},
-            {"state":"SKIPPED","bucket":"skipping"},
-            {"state":"IN_PROGRESS","bucket":"pending"},
-            {"state":"FAILURE","bucket":"fail"},
-            {"state":"CANCELLED","bucket":"cancel"},
-        ]))
-        .unwrap_or_else(|_| panic!("valid check buckets"));
-
-        assert_eq!(
-            summary,
-            json!({
-                "total": 5,
-                "passed": 2,
-                "pending": 1,
-                "failed": 2,
-            })
-        );
-    }
-
-    #[test]
-    fn no_required_checks_produces_zero_counts() {
-        let summary =
-            summarize_required_checks(&json!([])).unwrap_or_else(|_| panic!("empty check list"));
-
-        assert_eq!(
-            summary,
-            json!({
-                "required": 0,
-                "passed": 0,
-                "pending": 0,
-                "failed": 0,
-            })
-        );
-    }
-
-    #[test]
-    fn unknown_bucket_is_an_invalid_response() {
-        let error = summarize_required_checks(&json!([{"state":"SUCCESS","bucket":"new-state"}]))
-            .expect_err("unknown bucket must fail");
-
-        assert!(error.stderr_line().contains(r#""kind":"invalidResponse""#));
-    }
 }

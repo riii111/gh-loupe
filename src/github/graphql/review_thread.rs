@@ -8,7 +8,7 @@ use crate::model::Target;
 use super::pagination;
 
 const REVIEW_THREAD_DETAILS_QUERY: &str = r"
-query ReviewThreadDetails($ids: [ID!]!) {
+query ReviewThreadDetails($ids: [ID!]!, $includeDiffHunk: Boolean!) {
   nodes(ids: $ids) {
     __typename
     ... on PullRequestReviewThread {
@@ -33,7 +33,7 @@ query ReviewThreadDetails($ids: [ID!]!) {
           author { login }
           createdAt
           updatedAt
-          diffHunk
+          diffHunk @include(if: $includeDiffHunk)
           replyTo { id }
         }
         pageInfo { hasNextPage endCursor }
@@ -44,7 +44,7 @@ query ReviewThreadDetails($ids: [ID!]!) {
 ";
 
 const REVIEW_THREAD_DETAIL_COMMENTS_QUERY: &str = r"
-query ReviewThreadDetailComments($id: ID!, $cursor: String!) {
+query ReviewThreadDetailComments($id: ID!, $cursor: String!, $includeDiffHunk: Boolean!) {
   node(id: $id) {
     __typename
     ... on PullRequestReviewThread {
@@ -58,7 +58,7 @@ query ReviewThreadDetailComments($id: ID!, $cursor: String!) {
           author { login }
           createdAt
           updatedAt
-          diffHunk
+          diffHunk @include(if: $includeDiffHunk)
           replyTo { id }
         }
         pageInfo { hasNextPage endCursor }
@@ -68,9 +68,13 @@ query ReviewThreadDetailComments($id: ID!, $cursor: String!) {
 }
 ";
 
-pub fn execute(target: &Target, review_thread_ids: &[String]) -> Result<Vec<Value>> {
+pub fn execute(
+    target: &Target,
+    review_thread_ids: &[String],
+    include_diff_hunk: bool,
+) -> Result<Vec<Value>> {
     let context = format!("review thread IDs {}", review_thread_ids.join(", "));
-    let variables = json!({"ids": review_thread_ids});
+    let variables = json!({"ids": review_thread_ids, "includeDiffHunk": include_diff_hunk});
     let data = query(REVIEW_THREAD_DETAILS_QUERY, &variables, &context)?;
     let nodes = pagination::value_at(&data, &["nodes"])
         .map_err(|error| with_context(error, &context))?
@@ -102,7 +106,7 @@ pub fn execute(target: &Target, review_thread_ids: &[String]) -> Result<Vec<Valu
             .as_object_mut()
             .expect("review thread was validated as an object")
             .shift_remove("pullRequest");
-        append_detail_comment_pages(&mut detail, review_thread_id)?;
+        append_detail_comment_pages(&mut detail, review_thread_id, include_diff_hunk)?;
         ordered_details.push(detail);
     }
     Ok(ordered_details)
@@ -179,7 +183,11 @@ fn verify_pull_request(
     Ok(())
 }
 
-fn append_detail_comment_pages(detail: &mut Value, review_thread_id: &str) -> Result<()> {
+fn append_detail_comment_pages(
+    detail: &mut Value,
+    review_thread_id: &str,
+    include_diff_hunk: bool,
+) -> Result<()> {
     let mut comments = detail
         .as_object_mut()
         .and_then(|detail| detail.shift_remove("comments"))
@@ -187,7 +195,8 @@ fn append_detail_comment_pages(detail: &mut Value, review_thread_id: &str) -> Re
             invalid_response_with_id("GitHub review thread omitted comments", review_thread_id)
         })?;
     pagination::append_connection_pages(&mut comments, |cursor| {
-        let variables = json!({"id": review_thread_id, "cursor": cursor});
+        let variables =
+            json!({"id": review_thread_id, "cursor": cursor, "includeDiffHunk": include_diff_hunk});
         let data = query(
             REVIEW_THREAD_DETAIL_COMMENTS_QUERY,
             &variables,
@@ -233,7 +242,7 @@ fn review_thread_node<'a>(data: &'a Value, review_thread_id: &str) -> Result<&'a
 }
 
 fn not_found(message: impl Into<String>) -> Exit {
-    Exit::runtime(&RuntimeError::not_found(message))
+    Exit::Runtime(RuntimeError::not_found(message))
 }
 
 fn invalid_response_with_id(message: &str, review_thread_id: &str) -> Exit {
@@ -244,29 +253,11 @@ fn invalid_response_with_context(message: &str, context: &str) -> Exit {
     Exit::invalid_response(format!("{message} ({context})"))
 }
 
-fn with_context(error: Exit, context: &str) -> Exit {
-    let Exit { message, code } = error;
-    let Ok(mut value) = serde_json::from_str::<Value>(&message) else {
-        return Exit { message, code };
-    };
-    let Some(error_object) = value.get_mut("error").and_then(Value::as_object_mut) else {
-        return Exit { message, code };
-    };
-    let Some(error_message) = error_object
-        .get("message")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    else {
-        return Exit { message, code };
-    };
-    error_object.insert(
-        "message".to_owned(),
-        Value::String(format!("{error_message} ({context})")),
-    );
-    let Ok(message) = serde_json::to_string(&value) else {
-        return Exit { message, code };
-    };
-    Exit { message, code }
+fn with_context(mut error: Exit, context: &str) -> Exit {
+    if let Exit::Runtime(detail) = &mut error {
+        detail.message = format!("{} ({context})", detail.message);
+    }
+    error
 }
 
 fn query(document: &str, variables: &Value, context: &str) -> Result<Value> {

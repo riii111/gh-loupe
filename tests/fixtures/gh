@@ -5,13 +5,20 @@ if [ -n "${GH_TEST_CALLS_FILE:-}" ]; then
   printf '%s\n' "$*" >>"$GH_TEST_CALLS_FILE"
 fi
 
-record_overview_timing() {
-  local operation="$1"
-  if [ -n "${GH_OVERVIEW_TIMING_FILE:-}" ]; then
-    printf '%s start\n' "$operation" >>"$GH_OVERVIEW_TIMING_FILE"
-    sleep "${GH_OVERVIEW_SLEEP:-0}"
-    printf '%s end\n' "$operation" >>"$GH_OVERVIEW_TIMING_FILE"
+wait_for_overview_requests() {
+  local dir="${GH_OVERVIEW_STARTED:-}"
+  if [ -z "$dir" ]; then
+    return
   fi
+  : >"$dir/$1"
+  local deadline=$((SECONDS + 10))
+  until [[ -f "$dir/graphql" && -f "$dir/required" && -f "$dir/all" ]]; do
+    if (( SECONDS >= deadline )); then
+      printf 'overview requests did not overlap\n' >&2
+      return 1
+    fi
+    sleep 0.02
+  done
 }
 
 record_issue_timing() {
@@ -204,7 +211,7 @@ if [ "$1 $2" = "pr checks" ]; then
       exit 90
     fi
 
-    record_overview_timing "$bucket_kind"
+    wait_for_overview_requests "$bucket_kind"
     if [ "$bucket_kind" = required ]; then
       if [ "${GH_OVERVIEW_REQUIRED_FAILURE:-}" = 1 ]; then
         printf 'simulated required checks failure\n' >&2
@@ -347,6 +354,12 @@ if [ "$1 $2" = "api graphql" ]; then
   fi
   if [ "${GH_TEST_MISSING_PR:-}" = 1 ]; then
     printf '{"data":{"repository":{"pullRequest":null}}}\n'
+    exit 0
+  fi
+  if jq -e '.query | contains("{ headRefOid }")' <<<"$payload" >/dev/null; then
+    jq -e '.variables == {"owner":"riii111","name":"dotfiles","number":42}' <<<"$payload" >/dev/null
+    jq -nc --arg sha "${GH_TEST_HEAD_SHA:-ABCDEF0123456789ABCDEF0123456789ABCDEF01}" \
+      '{data:{repository:{pullRequest:{headRefOid:$sha}}}}'
     exit 0
   fi
   if [ "${GH_TEST_THREAD_DETAIL_NODE_ERROR:-}" = 1 ]; then
@@ -495,6 +508,7 @@ JSON
     exit 0
   fi
   if jq -e '.query | contains("ReviewThreadSummaries")' <<<"$payload" >/dev/null; then
+    jq -e '.query | contains("comments") | not' <<<"$payload" >/dev/null || exit 91
     if [ -n "${GH_THREAD_PAGINATION:-}" ]; then
       cursor="$(jq -r '(.variables.cursor // "initial")' <<<"$payload")"
       case "${GH_THREAD_PAGINATION}" in
@@ -527,26 +541,6 @@ JSON
     else
       cat "$GH_FIXTURE_DATA/threads-page-1.json"
     fi
-    exit 0
-  fi
-  if jq -e '.query | contains("ReviewThreadSummaryComments")' <<<"$payload" >/dev/null; then
-    if jq -e '.variables.id == "thread-resolved-summary"' <<<"$payload" >/dev/null; then
-      if [ "${GH_FAIL_RESOLVED_COMMENTS:-}" = 1 ]; then
-        printf 'resolved summary comments should not be fetched\n' >&2
-        exit 88
-      fi
-      cat <<'JSON'
-{"data":{"node":{"comments":{"nodes":[{"id":"comment-r2","createdAt":"2025-12-31T01:00:00Z","updatedAt":"2025-12-31T02:00:00Z"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
-JSON
-      exit 0
-    fi
-    if [ "${GH_TEST_COMMENT_PAGE_FAILURE:-}" = 1 ]; then
-      printf 'simulated comment pagination failure\n' >&2
-      exit 33
-    fi
-    cat <<'JSON'
-{"data":{"node":{"comments":{"nodes":[{"id":"comment-b2","createdAt":"2026-01-01T01:00:00Z","updatedAt":"2026-01-03T00:00:00Z"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
-JSON
     exit 0
   fi
   if jq -e '.query | contains("subIssues") and contains("blockedBy") and contains("blocking") and contains("parent")' <<<"$payload" >/dev/null; then
@@ -607,8 +601,8 @@ JSON
       printf 'simulated GraphQL overview failure\n' >&2
       exit 25
     fi
-    record_overview_timing graphql
-    if [ -n "${GH_OVERVIEW_TIMING_FILE:-}" ]; then
+    wait_for_overview_requests graphql
+    if [ -n "${GH_OVERVIEW_STARTED:-}" ]; then
       cat "$GH_FIXTURE_DATA/overview-timing.json"
       exit 0
     fi

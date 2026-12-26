@@ -22,6 +22,9 @@ struct DetailsBlock {
 }
 
 pub fn omit_details(body: &str) -> (String, bool) {
+    if !body.contains('<') {
+        return (body.to_owned(), false);
+    }
     let protected = code_mask(body);
     let tags = tags(body, &protected);
     let blocks = complete_details_blocks(&tags);

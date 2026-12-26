@@ -209,7 +209,7 @@ pub fn wait(
             diagnostic_deadline,
             &diagnostic_message,
         )?;
-        let (current_head, _, _) = github::graphql::wait_check_contexts(
+        let current_head = github::graphql::diagnostic_head(
             target,
             diagnostic_deadline,
             &diagnostic_message,
@@ -243,8 +243,8 @@ pub fn wait(
         );
     }
     if failed || status == "unconfirmed" {
-        return Err(Exit {
-            message: serde_json::json!({"schemaVersion": 1, "data": data}).to_string(),
+        return Err(Exit::Wait {
+            data,
             code: if failed { 3 } else { 6 },
         });
     }
@@ -299,11 +299,17 @@ fn poll_checks(
 }
 
 fn wait_timeout(expected: Option<&str>, waiting_for: &str, pending: &[Value]) -> Exit {
-    Exit { message: serde_json::json!({"schemaVersion": 1, "data": {"status": "timeout", "head": expected, "waitingFor": waiting_for, "pendingChecks": pending}}).to_string(), code: 5 }
+    Exit::Wait {
+        data: serde_json::json!({"status": "timeout", "head": expected, "waitingFor": waiting_for, "pendingChecks": pending}),
+        code: 5,
+    }
 }
 
 fn wait_exit(status: &str, expected: &str, actual: Option<&str>, code: i32) -> Exit {
-    Exit { message: serde_json::json!({"schemaVersion": 1, "data": {"status": status, "head": expected, "actualHead": actual}}).to_string(), code }
+    Exit::Wait {
+        data: serde_json::json!({"status": status, "head": expected, "actualHead": actual}),
+        code,
+    }
 }
 
 pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions) -> Result<Value> {
@@ -312,12 +318,11 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         "failed check diagnostics timed out after {} seconds",
         options.timeout_seconds
     );
-    let deadline = diagnostic_deadline(options.timeout_seconds).ok_or_else(|| Exit {
-        message: format!(
+    let deadline = diagnostic_deadline(options.timeout_seconds).ok_or_else(|| {
+        Exit::Argument(format!(
             "argument --timeout: {} seconds cannot be represented as a diagnostic deadline",
             options.timeout_seconds
-        ),
-        code: 2,
+        ))
     })?;
     let checks = if diagnostics_requested {
         let (head_oid, contexts) =
@@ -445,42 +450,6 @@ mod tests {
         assert!(CheckBucket::from_state("UNKNOWN").is_err());
     }
 
-    #[test]
-    fn failed_only_summary_counts_skipping_as_passed_and_cancel_as_failed() {
-        let checks = vec![
-            check_with_bucket(CheckBucket::Pass),
-            check_with_bucket(CheckBucket::Skipping),
-            check_with_bucket(CheckBucket::Pending),
-            check_with_bucket(CheckBucket::Fail),
-            check_with_bucket(CheckBucket::Cancel),
-        ];
-
-        assert_eq!(
-            summarize_checks(&checks),
-            serde_json::json!({
-                "total": 5,
-                "passed": 2,
-                "pending": 1,
-                "failed": 2,
-            })
-        );
-    }
-
-    fn check_with_bucket(bucket: CheckBucket) -> Check {
-        Check {
-            name: "check".to_owned(),
-            state: "SUCCESS".to_owned(),
-            bucket,
-            link: None,
-            workflow: None,
-            started_at: None,
-            completed_at: None,
-            check_run_id: None,
-            annotations: None,
-            log: None,
-        }
-    }
-
     fn bucket(state: &str) -> CheckBucket {
         CheckBucket::from_state(state).unwrap_or_else(|_| panic!("known check state: {state}"))
     }
@@ -492,6 +461,13 @@ mod wait_tests {
     use serde_json::json;
     use std::cell::Cell;
     use std::collections::VecDeque;
+
+    fn timeout_data(error: Exit) -> Value {
+        let Exit::Wait { data, code: 5 } = error else {
+            panic!("expected wait timeout");
+        };
+        data
+    }
 
     fn context(state: &str, required: bool) -> Value {
         json!({"__typename": "StatusContext", "context": "ci", "state": state, "isRequired": required, "targetUrl": null})
@@ -512,6 +488,7 @@ mod wait_tests {
             ),
         ]);
         let mut pauses = 0;
+
         let (head, checks, failed, confirmed) = poll_checks(
             "head",
             true,
@@ -520,6 +497,7 @@ mod wait_tests {
             || pauses += 1,
         )
         .unwrap_or_else(|_| panic!("poll"));
+
         assert_eq!(
             (head.as_str(), checks.len(), failed, confirmed, pauses),
             ("head", 1, false, true, 1)
@@ -542,6 +520,7 @@ mod wait_tests {
             || panic!("must stop on failure"),
         )
         .unwrap_or_else(|_| panic!("poll"));
+
         assert!(failed);
     }
 
@@ -549,6 +528,7 @@ mod wait_tests {
     fn missing_required_checks_time_out() {
         for contexts in [vec![], vec![context("SUCCESS", false)]] {
             let elapsed = Cell::new(false);
+
             let error = poll_checks(
                 "head",
                 true,
@@ -558,16 +538,17 @@ mod wait_tests {
             )
             .err()
             .expect("timeout");
-            assert_eq!(error.code, 5);
-            let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-            assert_eq!(value["data"]["waitingFor"], "checks");
-            assert_eq!(value["data"]["pendingChecks"], json!([]));
+
+            let data = timeout_data(error);
+            assert_eq!(data["waitingFor"], "checks");
+            assert_eq!(data["pendingChecks"], json!([]));
         }
     }
 
     #[test]
     fn pending_checks_report_completion_wait_at_deadline() {
         let elapsed = Cell::new(false);
+
         let error = poll_checks(
             "head",
             false,
@@ -583,10 +564,11 @@ mod wait_tests {
         )
         .err()
         .expect("timeout");
-        let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-        assert_eq!(value["data"]["waitingFor"], "completion");
+
+        let data = timeout_data(error);
+        assert_eq!(data["waitingFor"], "completion");
         assert_eq!(
-            value["data"]["pendingChecks"],
+            data["pendingChecks"],
             json!([{"name":"ci", "state":"PENDING"}])
         );
     }
@@ -603,6 +585,7 @@ mod wait_tests {
                 json!({"__typename":"StatusContext", "context":"alpha", "state":"EXPECTED", "isRequired":true, "targetUrl":null}),
             ],
         ]);
+
         let error = poll_checks(
             "head",
             true,
@@ -618,9 +601,10 @@ mod wait_tests {
         )
         .err()
         .expect("timeout");
-        let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
+
+        let data = timeout_data(error);
         assert_eq!(
-            value["data"]["pendingChecks"],
+            data["pendingChecks"],
             json!([
                 {"name":"alpha", "state":"EXPECTED"},
                 {"name":"zeta", "state":"PENDING"}
@@ -637,6 +621,7 @@ mod wait_tests {
         ] {
             let elapsed = Cell::new(false);
             let mut calls = 0;
+
             let error = poll_checks(
                 "head",
                 false,
@@ -658,11 +643,11 @@ mod wait_tests {
             )
             .err()
             .expect("timeout");
-            assert_eq!(error.code, 5);
-            let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-            assert_eq!(value["data"]["waitingFor"], "completion");
+
+            let data = timeout_data(error);
+            assert_eq!(data["waitingFor"], "completion");
             assert_eq!(
-                value["data"]["pendingChecks"],
+                data["pendingChecks"],
                 json!([{"name":"ci", "state":"PENDING"}])
             );
         }

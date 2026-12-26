@@ -47,7 +47,7 @@ pub fn pull_request_files(target: &Target, limit: usize) -> Result<Value> {
     )?;
     let pull_request = pagination::take_value_at(data, &["repository", "pullRequest"])?;
     if pull_request.is_null() {
-        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+        return Err(Exit::Runtime(RuntimeError::not_found(format!(
             "pull request not found: {}#{}",
             target.repository, target.number
         ))));

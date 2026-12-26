@@ -69,8 +69,8 @@ assert_json '
 ' "$tmpdir/limit-one.stdout" >/dev/null
 
 run_files limit-hundred GH_TEST_GRAPHQL_PAYLOADS_FILE="$tmpdir/limit-hundred.payloads" \
-  "$GH_LOUPE_BIN" pr files 42 --repo riii111/dotfiles --limit 100
-jq -e '.variables.limit == 100' "$tmpdir/limit-hundred.payloads" >/dev/null
+  "$GH_LOUPE_BIN" pr files --repo=riii111/dotfiles --limit=100 42
+jq -e '.variables | .limit == 100 and .owner == "riii111" and .name == "dotfiles" and .number == 42' "$tmpdir/limit-hundred.payloads" >/dev/null
 
 run_files server-truncated GH_TEST_PR_FILES=server-truncated "$GH_LOUPE_BIN" \
   pr files 42 --repo riii111/dotfiles --limit 100
@@ -95,6 +95,9 @@ test "$(wc -l <"$tmpdir/url.stdout" | tr -d ' ')" -eq 1
 
 assert_argument_error limit-zero pr files 42 --repo riii111/dotfiles --limit 0
 assert_argument_error limit-high pr files 42 --repo riii111/dotfiles --limit 101
+for name in limit-zero limit-high; do
+  grep -F 'between 1 and 100' "$tmpdir/$name.stderr" >/dev/null
+done
 assert_argument_error limit-equals-zero pr files 42 --repo riii111/dotfiles --limit=0
 assert_argument_error missing-limit-value pr files 42 --repo riii111/dotfiles --limit
 assert_argument_error unrecognized-limit-value pr files 42 --repo riii111/dotfiles --limit=true

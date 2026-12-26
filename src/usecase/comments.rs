@@ -1,11 +1,11 @@
 use serde_json::{Map, Value};
 
-use crate::error::{Exit, Result};
+use crate::error::Result;
 use crate::github::rest;
 use crate::markdown;
 use crate::model::Target;
 
-use super::{required_field, required_string_field, string_value};
+use super::{project_author, required_string_field, string_value};
 
 pub struct CommentList {
     pub comments: Vec<Value>,
@@ -19,9 +19,11 @@ pub fn execute(
     limit: Option<usize>,
     since: Option<&str>,
 ) -> Result<CommentList> {
-    let mut comments = rest::pull_request_comments(target, since)?
-        .iter()
-        .map(|comment| project(comment, include_details))
+    let comments = rest::comments(target, since)?;
+    let defer_details = !include_details && (limit.is_some() || since.is_some());
+    let mut comments = comments
+        .into_iter()
+        .map(|comment| project(&comment, include_details || defer_details))
         .collect::<Result<Vec<_>>>()?;
     if let Some(since) = since {
         comments.retain(|comment| string_value(comment, "updatedAt") > since);
@@ -35,6 +37,15 @@ pub fn execute(
     if let Some(limit) = limit {
         let start = total_count.saturating_sub(limit);
         comments.drain(..start);
+    }
+    if defer_details {
+        for comment in &mut comments {
+            let (body, omitted) = markdown::omit_details(string_value(comment, "body"));
+            if omitted {
+                comment["body"] = Value::String(body);
+                comment["detailsOmitted"] = Value::Bool(true);
+            }
+        }
     }
     Ok(CommentList {
         truncated: comments.len() < total_count,
@@ -63,20 +74,6 @@ fn project(comment: &Value, include_details: bool) -> Result<Value> {
         }
     }
     result.insert("detailsOmitted".to_owned(), Value::Bool(details_omitted));
-    let user = required_field(comment, "user")?;
-    let author = match user {
-        Value::Null => Value::Null,
-        Value::Object(user) => user
-            .get("login")
-            .filter(|login| login.is_string())
-            .cloned()
-            .ok_or_else(|| Exit::invalid_response("GitHub user login must be a string"))?,
-        _ => {
-            return Err(Exit::invalid_response(
-                "GitHub user must be an object or null",
-            ));
-        }
-    };
-    result.insert("author".to_owned(), author);
+    result.insert("author".to_owned(), project_author(comment, "user")?);
     Ok(Value::Object(result))
 }

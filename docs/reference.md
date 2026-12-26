@@ -5,7 +5,7 @@ All commands are read-only. `TARGET` is an Issue or pull request number, or its 
 ## Output and exit codes
 
 On success (exit 0), a read writes one line of JSON to stdout.
-`schemaVersion` identifies the output format (currently `1`), `observedAt` is the UTC time when gh-loupe prepared the result (RFC 3339), and `data` contains the command-specific result.
+All commands use `schemaVersion` 1 for the common JSON envelope. `observedAt` is the UTC time when gh-loupe prepared the result (RFC 3339), and `data` contains the command-specific result.
 
 On retrieval failure (exit 1), stdout is empty and stderr ends with a JSON object containing `schemaVersion` and `error`.
 
@@ -79,7 +79,7 @@ With `--compact`, restore omitted fields on **successful PRs only** as follows.
 | `reviewDecision`, `autoMergeRequest`, `mergeQueueEntry` | `null` |
 | `approvals`, `checks.problems` | `[]` |
 | `url` | `https://github.com/{data.repository}/pull/{number}` (only exact matches are omitted) |
-| `checks.required.completeness` | `data.checks.required.completeness`, present only when all successful PRs share a value. Different values stay on each PR. |
+| `checks.required.completeness` | `data.checks.required.completeness`, set to `unconfirmed` when at least one PR succeeds and omitted otherwise. |
 
 A PR in `data.errors` failed retrieval. Search omissions are unobserved. Neither has implied defaults. The standard format keeps all per-PR fields.
 
@@ -113,13 +113,21 @@ An API failure while fetching diagnostics fails the command.
 These limits do not redact sensitive information.
 
 `--timeout SECONDS` sets a shared deadline for diagnostics (default 90 seconds), including the initial check listing when running without `--wait`.
-Diagnostic progress goes to stderr. Use `--quiet` to suppress it.
+Diagnostics announce the number of failed checks once on stderr. Use `--quiet` to suppress this message.
 
 ### Waiting for checks
 
 `--wait --head SHA` polls the pull request for the full 40-character head SHA. `--head current` first reads and fixes the PR head, then detects changes from that SHA; use an explicit SHA when validating a particular reviewed version. It returns `data.status`, `data.head`, and `data.requiredStatus` alongside the checks, and polls every 10 seconds. Empty checks and pending checks continue to wait. Without `--required`, `passed` means all observed checks passed; GitHub may schedule further checks after the response. `requiredStatus` is `confirmed` only when GitHub's merge state is `CLEAN`; otherwise it is `unconfirmed`. Draft status, missing approvals, conflicts, or other restrictions may prevent confirmation even when all required checks pass.
 
 `--wait-timeout` bounds the polling operation in seconds (default 600); `--timeout` remains the separate diagnostic timeout. Diagnostics run only for the final snapshot and do not print progress while waiting. Exit 0 writes a `passed` result to stdout. Exit 3 writes a `failed` result and checks to stderr; exit 4 writes `headChanged` and `actualHead`; exit 5 writes `timeout`, with `waitingFor` set to `checks` for an empty selection, `completion` for pending checks, or `unknown` if no snapshot was obtained. `pendingChecks` lists the name and state of each pending check in the last successful snapshot, respecting `--required`. Exit 6 writes `unconfirmed` when `--required` checks passed but their completeness could not be confirmed. Retrieval failures use the existing structured error on stderr and exit 1. Argument errors exit 2. No output is emitted during polling.
+
+## Pull request head
+
+```shell
+gh-loupe pr head TARGET [--repo OWNER/REPO]
+```
+
+Returns only `data.pullRequest.number` and `data.pullRequest.headRefOid` (40 lowercase hexadecimal characters). Compare this SHA with the reviewed commit before merging. Passing a URL or an explicit repository takes one GraphQL request.
 
 ## Pull request overview
 
@@ -185,8 +193,10 @@ gh-loupe pr review-thread TARGET REVIEW_THREAD_ID [REVIEW_THREAD_ID ...]
 ```
 
 `review-threads` returns unresolved threads by default. `--include-resolved` includes resolved threads as well.
+Starting with CLI v0.16.0, `data.reviewThreads` follows GitHub’s response order instead of creation time. Each entry contains `id`, `isResolved`, `isOutdated`, `path`, `line`, `originalLine`, `startLine`, and `diffSide`.
+The list no longer fetches comments or returns `commentCount` and `lastUpdatedAt`. To obtain those values, use `review-thread` with the selected IDs and count the comments or take the latest `updatedAt` per thread.
 
-`review-thread` accepts 1 through 20 thread IDs, returns them in input order under `data.reviewThreads`, and emits no partial JSON when any requested thread fails. Each comment includes its GitHub `state`, including `PENDING` for the authenticated reviewer’s pending comments. Closed `<details>` blocks in comments are omitted by default; `--include-details` preserves them, and `--include-diff-hunk` adds `diffHunk` to every comment.
+`review-thread` accepts 1 through 20 thread IDs, returns them in input order under `data.reviewThreads`, and emits no partial JSON when any requested thread fails. Each comment includes its GitHub `state`, including `PENDING` for the authenticated reviewer’s pending comments. Closed `<details>` blocks in comments are omitted by default; `--include-details` preserves them, and `--include-diff-hunk` fetches and adds `diffHunk` to every comment.
 
 ## Search
 

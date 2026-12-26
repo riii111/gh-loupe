@@ -36,15 +36,12 @@ pub struct RuntimeError {
 }
 
 impl RuntimeError {
-    pub fn json(&self) -> Value {
+    pub fn detail(&self) -> Value {
         json!({
-            "schemaVersion": 1,
-            "error": {
-                "kind": self.kind.as_str(),
-                "message": self.message,
-                "retryable": self.retryable,
-                "retryAfterSeconds": self.retry_after_seconds,
-            }
+            "kind": self.kind.as_str(),
+            "message": self.message,
+            "retryable": self.retryable,
+            "retryAfterSeconds": self.retry_after_seconds,
         })
     }
 
@@ -178,35 +175,52 @@ fn parse_retry_after_seconds(message: &str) -> Option<u64> {
         })
 }
 
-pub struct Exit {
-    pub message: String,
-    pub code: i32,
+pub enum Exit {
+    Message(String),
+    Argument(String),
+    Runtime(RuntimeError),
+    Wait { data: Value, code: i32 },
 }
 
 pub type Result<T> = std::result::Result<T, Exit>;
 
 impl Exit {
     pub fn message(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            code: 1,
-        }
-    }
-
-    pub fn runtime(error: &RuntimeError) -> Self {
-        Self {
-            message: serde_json::to_string(&error.json())
-                .expect("runtime error values are always serializable"),
-            code: 1,
-        }
+        Self::Message(message.into())
     }
 
     pub fn invalid_response(message: impl Into<String>) -> Self {
-        Self::runtime(&RuntimeError::invalid_response(message))
+        Self::Runtime(RuntimeError::invalid_response(message))
     }
 
-    pub fn stderr_line(&self) -> &str {
-        &self.message
+    pub fn pr_error(&self) -> Option<&RuntimeError> {
+        let Self::Runtime(error) = self else {
+            return None;
+        };
+        match error.kind {
+            ErrorKind::NotFound | ErrorKind::Authorization | ErrorKind::InvalidResponse => {
+                Some(error)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn code(&self) -> i32 {
+        match self {
+            Self::Message(_) | Self::Runtime(_) => 1,
+            Self::Argument(_) => 2,
+            Self::Wait { code, .. } => *code,
+        }
+    }
+
+    pub fn stderr_line(&self) -> String {
+        match self {
+            Self::Message(message) | Self::Argument(message) => message.clone(),
+            Self::Runtime(error) => {
+                json!({"schemaVersion": 1, "error": error.detail()}).to_string()
+            }
+            Self::Wait { data, .. } => json!({"schemaVersion": 1, "data": data}).to_string(),
+        }
     }
 }
 
@@ -222,7 +236,7 @@ mod tests {
             retryable: true,
             retry_after_seconds: Some(30),
         };
-        let exit = Exit::runtime(&error);
+        let exit = Exit::Runtime(error);
 
         assert_eq!(
             exit.stderr_line(),

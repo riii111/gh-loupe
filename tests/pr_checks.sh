@@ -25,7 +25,7 @@ assert_json '
   (.data | keys) == ["checks"] and
   [.data.checks[].name] == ["alpha", "alpha", "zeta"] and
   [.data.checks[0:2][].link] == ["https://example.test/a", "https://example.test/b"] and
-  (.data.checks[] | keys == ["bucket", "completedAt", "link", "name", "startedAt", "state", "workflow"])
+  all(.data.checks[]; keys == ["bucket", "completedAt", "link", "name", "startedAt", "state", "workflow"])
 ' "$tmpdir/default.json" >/dev/null
 test "$(wc -l <"$tmpdir/default.json" | tr -d ' ')" -eq 1
 if grep -Fx -- '--required' "$tmpdir/default-args" >/dev/null; then
@@ -104,6 +104,7 @@ assert_json '.schemaVersion == 1 and .error.kind == "githubCli" and .error.messa
 
 run_checks nullable >"$tmpdir/nullable.json"
 assert_json '
+  all(.data.checks[]; has("link") and has("workflow") and has("startedAt") and has("completedAt")) and
   .data.checks[0].link == null and
   .data.checks[0].workflow == null and
   .data.checks[0].startedAt == null and

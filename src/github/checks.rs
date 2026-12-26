@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use crate::error::{Exit, Result, RuntimeError};
+use crate::error::{Exit, Result};
 use crate::model::Target;
 
 use super::cli;
@@ -24,13 +24,11 @@ fn check_buckets(target: &Target, required: bool) -> Result<Value> {
         empty_checks_error(required),
     )?;
     if !checks.is_array() {
-        return Err(Exit::runtime(&RuntimeError::invalid_response(
-            if required {
-                "GitHub returned an invalid required checks response"
-            } else {
-                "GitHub returned an invalid all checks response"
-            },
-        )));
+        return Err(Exit::invalid_response(if required {
+            "GitHub returned an invalid required checks response"
+        } else {
+            "GitHub returned an invalid all checks response"
+        }));
     }
     Ok(checks)
 }

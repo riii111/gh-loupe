@@ -223,7 +223,7 @@ fn valid_repository(value: &str) -> bool {
 }
 
 fn issue_not_found(target: &Target) -> Exit {
-    Exit::runtime(&RuntimeError::not_found(format!(
+    Exit::Runtime(RuntimeError::not_found(format!(
         "issue not found: {}#{}",
         target.repository, target.number
     )))

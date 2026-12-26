@@ -52,7 +52,7 @@ if jq -e '.query | contains("reviewsCursor")' <<<"$payload" >/dev/null; then
   jq -n --argjson number "$number" --arg head "$head" --argjson next "$next" --arg cursor "$cursor" --arg mode "$MODE" --argjson request "$payload" '
     {number:$number,title:"PR",url:"https://github.com/owner/repo/pull/1",isDraft:($mode=="draft" and $number==1),baseRefName:"main",
      headRefOid:$head,mergeable:"MERGEABLE",mergeStateStatus:"BLOCKED",reviewDecision:"APPROVED",autoMergeRequest:null,mergeQueueEntry:null,
-     reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:$head},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},
+     reviews:{nodes:[{state:"APPROVED",author:{login:$cursor},commit:{oid:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},submittedAt:"2026-01-01T00:00:00Z"}],pageInfo:{hasNextPage:$next,endCursor:"next"}},
      reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}
     | if ($mode|startswith("retry")) then .mergeStateStatus="UNKNOWN" | .mergeable="UNKNOWN" else . end
     | if $request.variables.includeChecks and ($request.query|contains("contexts(first:")) then
@@ -84,7 +84,9 @@ MODE=normal "$GH_LOUPE_BIN" pr triage 1 2 --repo owner/repo >"$tmpdir/out" 2>"$t
 assert_json '.data.pullRequests | length == 1' "$tmpdir/out" >/dev/null
 assert_json '.data.errors[0].number == 2 and .data.errors[0].error.kind == "notFound" and .data.pullRequests[0].checks.required.pending == 1 and .data.pullRequests[0].checks.required.completeness == "unconfirmed" and .data.pullRequests[0].checks.problems[0].required == true' "$tmpdir/out" >/dev/null
 MODE=page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
-assert_json '(.data.pullRequests[0].approvals | length) == 2 and .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
+assert_json '(.data.pullRequests[0].approvals | length) == 2 and
+  .data.pullRequests[0].approvals[0].commitOid == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and
+  .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
 MODE=draft "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.search.totalCount == 2 and .data.pullRequests[0].isDraft and [.data.pullRequests[].number] == [1,3]' "$tmpdir/out" >/dev/null
 for mode in changed-page changed-final changed-checks retry-changed; do
@@ -131,7 +133,9 @@ done
 : >"$tmpdir/calls"
 CALLS_FILE="$tmpdir/calls" MODE=exclude "$GH_LOUPE_BIN" pr triage --author @me --exclude-drafts --compact --repo owner/repo >"$tmpdir/out"
 test "$(wc -l < "$tmpdir/calls")" -eq 3
-assert_json '.data | [.pullRequests[].number] == [3] and .errors == []' "$tmpdir/out" >/dev/null
+assert_json '.data | [.pullRequests[].number] == [3] and .errors == [] and
+  .pullRequests[0].approvals[0].author == "first" and
+  .pullRequests[0].checks.problems == [{"name":"ci","state":"PENDING","required":true}]' "$tmpdir/out" >/dev/null
 MODE=normal "$GH_LOUPE_BIN" pr triage 2 --compact --repo owner/repo >"$tmpdir/out"
 assert_json '.data | .pullRequests == [] and .errors[0].number == 2 and (has("checks")|not)' "$tmpdir/out" >/dev/null
 status=0

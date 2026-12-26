@@ -12,20 +12,7 @@
               "line": 30,
               "originalLine": 29,
               "startLine": 28,
-              "diffSide": "RIGHT",
-              "comments": {
-                "nodes": [
-                  {
-                    "id": "comment-later",
-                    "createdAt": "2026-01-02T00:00:00Z",
-                    "updatedAt": "2026-01-02T01:00:00Z"
-                  }
-                ],
-                "pageInfo": {
-                  "hasNextPage": false,
-                  "endCursor": null
-                }
-              }
+              "diffSide": "RIGHT"
             },
             {
               "id": "thread-same-b",
@@ -35,20 +22,7 @@
               "line": 12,
               "originalLine": 10,
               "startLine": null,
-              "diffSide": "LEFT",
-              "comments": {
-                "nodes": [
-                  {
-                    "id": "comment-b1",
-                    "createdAt": "2026-01-01T00:00:00Z",
-                    "updatedAt": "2026-01-01T00:10:00Z"
-                  }
-                ],
-                "pageInfo": {
-                  "hasNextPage": true,
-                  "endCursor": "comment-summary-cursor"
-                }
-              }
+              "diffSide": "LEFT"
             },
             {
               "id": "thread-resolved-summary",
@@ -58,20 +32,7 @@
               "line": 4,
               "originalLine": 4,
               "startLine": null,
-              "diffSide": "RIGHT",
-              "comments": {
-                "nodes": [
-                  {
-                    "id": "comment-r1",
-                    "createdAt": "2025-12-31T00:00:00Z",
-                    "updatedAt": "2025-12-31T00:10:00Z"
-                  }
-                ],
-                "pageInfo": {
-                  "hasNextPage": true,
-                  "endCursor": "resolved-summary-cursor"
-                }
-              }
+              "diffSide": "RIGHT"
             }
           ],
           "pageInfo": {

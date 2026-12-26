@@ -13,7 +13,7 @@ pub fn execute(
     include_diff_hunk: bool,
     include_details: bool,
 ) -> Result<Vec<Value>> {
-    graphql::review_thread::execute(target, review_thread_ids)?
+    graphql::review_thread::execute(target, review_thread_ids, include_diff_hunk)?
         .into_iter()
         .map(|detail| project_review_thread_detail(detail, include_diff_hunk, include_details))
         .collect()
