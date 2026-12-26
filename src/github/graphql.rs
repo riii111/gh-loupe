@@ -111,6 +111,37 @@ pub fn pull_request_head(
     deadline: Instant,
     timeout_message: &str,
 ) -> Result<String> {
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
+    let pr = fetch_pull_request(target, query, deadline, timeout_message)?;
+    let head = pr_head_oid(&pr)?;
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid_graphql_response());
+    }
+    Ok(head.to_ascii_lowercase())
+}
+
+pub fn diagnostic_head(
+    target: &Target,
+    deadline: Instant,
+    timeout_message: &str,
+    expected: &str,
+) -> Result<String> {
+    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid commits(last: 1) { nodes { commit { oid } } } } } }";
+    let pr = fetch_pull_request(target, query, deadline, timeout_message)?;
+    let head = pr_head_oid(&pr)?;
+    if head != expected {
+        return Ok(head.to_owned());
+    }
+    let commit = latest_commit(pr)?;
+    commit_oid(&commit)
+}
+
+fn fetch_pull_request(
+    target: &Target,
+    query: &'static str,
+    deadline: Instant,
+    timeout_message: &str,
+) -> Result<Value> {
     let (owner, name) = target
         .repository
         .split_once('/')
@@ -119,27 +150,42 @@ pub fn pull_request_head(
         .number
         .parse::<i32>()
         .map_err(|_| invalid_graphql_response())?;
-    let query = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid } } }";
     let data = query_with_deadline(
         query,
         &json!({"owner": owner, "name": name, "number": number}),
         deadline,
         timeout_message,
     )?;
-    let pr = pagination::value_at(&data, &["repository", "pullRequest"])?;
+    let pr = pagination::take_value_at(data, &["repository", "pullRequest"])?;
     if pr.is_null() {
         return Err(Exit::Runtime(RuntimeError::not_found(format!(
             "pull request not found: {}#{}",
             target.repository, target.number
         ))));
     }
-    let head = pagination::value_at(pr, &["headRefOid"])?
+    Ok(pr)
+}
+
+fn pr_head_oid(pr: &Value) -> Result<&str> {
+    pagination::value_at(pr, &["headRefOid"])?
         .as_str()
-        .ok_or_else(invalid_graphql_response)?;
-    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid_graphql_response());
-    }
-    Ok(head.to_ascii_lowercase())
+        .ok_or_else(invalid_graphql_response)
+}
+
+fn latest_commit(pull_request: Value) -> Result<Value> {
+    let mut commits = pagination::take_value_at(pull_request, &["commits"])?;
+    pagination::take_nodes(&mut commits)?
+        .into_iter()
+        .next()
+        .and_then(|mut node| node.as_object_mut()?.shift_remove("commit"))
+        .ok_or_else(invalid_graphql_response)
+}
+
+fn commit_oid(commit: &Value) -> Result<String> {
+    pagination::value_at(commit, &["oid"])?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(invalid_graphql_response)
 }
 
 fn check_contexts(
@@ -192,9 +238,7 @@ fn check_contexts(
             ))));
         }
         let merge_state = if let Some(expected) = expected_head {
-            let actual = pagination::value_at(&pull_request, &["headRefOid"])?
-                .as_str()
-                .ok_or_else(invalid_graphql_response)?;
+            let actual = pr_head_oid(&pull_request)?;
             let state = pagination::value_at(&pull_request, &["mergeStateStatus"])?
                 .as_str()
                 .ok_or_else(invalid_graphql_response)?
@@ -206,16 +250,8 @@ fn check_contexts(
         } else {
             None
         };
-        let mut commits = pagination::take_value_at(pull_request, &["commits"])?;
-        let commit = pagination::take_nodes(&mut commits)?
-            .into_iter()
-            .next()
-            .and_then(|mut node| node.as_object_mut()?.shift_remove("commit"))
-            .ok_or_else(invalid_graphql_response)?;
-        let current_oid = pagination::value_at(&commit, &["oid"])?
-            .as_str()
-            .ok_or_else(invalid_graphql_response)?
-            .to_owned();
+        let commit = latest_commit(pull_request)?;
+        let current_oid = commit_oid(&commit)?;
         if head_oid
             .as_deref()
             .is_some_and(|expected| expected != current_oid.as_str())

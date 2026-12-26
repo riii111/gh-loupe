@@ -2,8 +2,8 @@ use serde_json::{Map, Value};
 
 use crate::error::{Exit, Result};
 use crate::github::rest;
-use crate::markdown;
 use crate::model::Target;
+use crate::usecase::{comments, project_author, required_field, required_string_field};
 
 pub fn overview(target: &Target) -> Result<Value> {
     let issue = project_issue(&rest::issue(target)?)?;
@@ -23,13 +23,7 @@ pub fn comments(
     since: Option<&str>,
 ) -> Result<Value> {
     reject_pull_request(&rest::issue(target)?)?;
-    let mut comments =
-        project_comments(rest::issue_comments(target, since)?, include_details, since)?;
-    if let Some(limit) = limit {
-        let start = comments.total_count.saturating_sub(limit);
-        comments.comments.drain(..start);
-        comments.truncated = comments.comments.len() < comments.total_count;
-    }
+    let comments = comments::execute(target, include_details, limit, since)?;
     let mut result = Map::new();
     result.insert(
         "repository".to_owned(),
@@ -95,76 +89,6 @@ fn reject_pull_request(issue: &Value) -> Result<()> {
     Ok(())
 }
 
-struct CommentList {
-    comments: Vec<Value>,
-    total_count: usize,
-    truncated: bool,
-}
-
-fn project_comments(
-    comments: Vec<Value>,
-    include_details: bool,
-    since: Option<&str>,
-) -> Result<CommentList> {
-    let mut comments = comments
-        .into_iter()
-        .map(|comment| project_comment(comment, include_details))
-        .collect::<Result<Vec<_>>>()?;
-    if let Some(since) = since {
-        comments.retain(|comment| comment.updated_at.as_str() > since);
-    }
-    comments.sort_by(|left, right| {
-        left.created_at
-            .cmp(&right.created_at)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    let total_count = comments.len();
-    Ok(CommentList {
-        comments: comments.into_iter().map(|comment| comment.value).collect(),
-        total_count,
-        truncated: false,
-    })
-}
-
-struct Comment {
-    id: String,
-    created_at: String,
-    updated_at: String,
-    value: Value,
-}
-
-fn project_comment(comment: Value, include_details: bool) -> Result<Comment> {
-    let id = required_string_field(&comment, "node_id")?.to_owned();
-    let created_at = required_string_field(&comment, "created_at")?.to_owned();
-    let updated_at = required_string_field(&comment, "updated_at")?.to_owned();
-    let mut result = Map::new();
-    result.insert("id".to_owned(), Value::String(id.clone()));
-    result.insert(
-        "url".to_owned(),
-        Value::String(required_string_field(&comment, "html_url")?.to_owned()),
-    );
-    result.insert("author".to_owned(), project_author(&comment, "user")?);
-    let body = required_string_field(&comment, "body")?;
-    let (body, details_omitted) = if include_details {
-        (body.to_owned(), false)
-    } else {
-        markdown::omit_details(body)
-    };
-    result.insert("body".to_owned(), Value::String(body));
-    result.insert("createdAt".to_owned(), Value::String(created_at.clone()));
-    result.insert(
-        "updatedAt".to_owned(),
-        Value::String(required_string_field(&comment, "updated_at")?.to_owned()),
-    );
-    result.insert("detailsOmitted".to_owned(), Value::Bool(details_omitted));
-    Ok(Comment {
-        id,
-        created_at,
-        updated_at,
-        value: Value::Object(result),
-    })
-}
-
 fn project_labels(issue: &Value) -> Result<Value> {
     let labels = required_array(issue, "labels")?;
     let mut names = labels
@@ -196,20 +120,6 @@ fn project_logins(value: &Value, field: &str) -> Result<Value> {
     Ok(Value::Array(
         logins.into_iter().map(Value::String).collect(),
     ))
-}
-
-fn project_author(value: &Value, field: &str) -> Result<Value> {
-    match required_field(value, field)? {
-        Value::Null => Ok(Value::Null),
-        Value::Object(user) => user
-            .get("login")
-            .and_then(Value::as_str)
-            .map(|login| Value::String(login.to_owned()))
-            .ok_or_else(|| Exit::invalid_response("GitHub user login must be a string")),
-        _ => Err(Exit::invalid_response(
-            "GitHub user must be an object or null",
-        )),
-    }
 }
 
 fn project_milestone(issue: &Value) -> Result<Value> {
@@ -264,23 +174,11 @@ fn project_dependencies(issue: &Value) -> Result<Value> {
     Ok(Value::Object(result))
 }
 
-fn required_field<'a>(value: &'a Value, field: &str) -> Result<&'a Value> {
-    value
-        .get(field)
-        .ok_or_else(|| Exit::invalid_response(format!("GitHub response omitted {field}")))
-}
-
 fn required_array<'a>(value: &'a Value, field: &str) -> Result<&'a [Value]> {
     required_field(value, field)?
         .as_array()
         .map(Vec::as_slice)
         .ok_or_else(|| Exit::invalid_response(format!("GitHub field {field} must be an array")))
-}
-
-fn required_string_field<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
-    required_field(value, field)?
-        .as_str()
-        .ok_or_else(|| Exit::invalid_response(format!("GitHub field {field} must be a string")))
 }
 
 fn nullable_string_field(value: &Value, field: &str) -> Result<Value> {

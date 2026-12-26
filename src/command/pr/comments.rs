@@ -61,7 +61,7 @@ pub(super) fn execute(
     limit: Option<usize>,
     since: Option<&str>,
 ) -> Result<serde_json::Value> {
-    let result = usecase::pull_request::comments::execute(target, include_details, limit, since)?;
+    let result = usecase::comments::execute(target, include_details, limit, since)?;
     let mut data = serde_json::Map::new();
     data.insert("comments".to_owned(), Value::Array(result.comments));
     if limit.is_some() || since.is_some() {

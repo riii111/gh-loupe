@@ -209,7 +209,7 @@ pub fn wait(
             diagnostic_deadline,
             &diagnostic_message,
         )?;
-        let (current_head, _, _) = github::graphql::wait_check_contexts(
+        let current_head = github::graphql::diagnostic_head(
             target,
             diagnostic_deadline,
             &diagnostic_message,

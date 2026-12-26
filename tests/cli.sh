@@ -1031,6 +1031,8 @@ run_comments comments-limit GH_PR_COMMENTS=success -- \
 assert_json '
   (.data | keys == ["comments","totalCount","truncated"]) and
   [.data.comments[].id] == ["IC_b","IC_z"] and
+  [.data.comments[].detailsOmitted] == [false,true] and
+  .data.comments[1].body == "comment\n証拠\nreply" and
   .data.totalCount == 3 and
   .data.truncated == true
 ' "$tmpdir/comments-limit.comments.stdout" >/dev/null
@@ -1081,6 +1083,8 @@ for response in invalid-page invalid-item missing-field wrong-type; do
   assert_runtime_failure "comments-$response" invalidResponse comments \
     GH_PR_COMMENTS="$response" -- pr comments 42 --repo riii111/dotfiles
 done
+assert_runtime_failure comments-filtered-missing-body invalidResponse comments \
+  GH_PR_COMMENTS=missing-field -- pr comments 42 --repo riii111/dotfiles --since 2026-01-02T00:00:00Z
 assert_runtime_failure comments-page-failure network comments \
   GH_PR_COMMENTS_FAILURE=1 -- pr comments 42 --repo riii111/dotfiles
 assert_runtime_failure comments-repo-auth authentication comments \

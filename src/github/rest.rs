@@ -21,7 +21,7 @@ pub fn issue(target: &Target) -> Result<Value> {
     Ok(issue)
 }
 
-pub fn issue_comments(target: &Target, since: Option<&str>) -> Result<Vec<Value>> {
+pub fn comments(target: &Target, since: Option<&str>) -> Result<Vec<Value>> {
     let endpoint = comments_endpoint(target, since);
     let pages = cli::json_runtime(
         ["api", "--method", "GET", "--paginate", "--slurp", &endpoint],
@@ -31,7 +31,7 @@ pub fn issue_comments(target: &Target, since: Option<&str>) -> Result<Vec<Value>
         pages,
         "GitHub returned an invalid paginated comments response",
         "GitHub returned an invalid comments page",
-        "GitHub returned invalid paginated items",
+        "GitHub returned an invalid conversation comment",
     )
 }
 
@@ -49,20 +49,6 @@ pub fn pull_request_reviews(target: &Target) -> Result<Vec<Value>> {
         "GitHub returned an invalid reviews response",
         "GitHub returned an invalid reviews page",
         "GitHub returned an invalid review",
-    )
-}
-
-pub fn pull_request_comments(target: &Target, since: Option<&str>) -> Result<Vec<Value>> {
-    let endpoint = comments_endpoint(target, since);
-    let pages = cli::json_runtime(
-        ["api", "--method", "GET", "--paginate", "--slurp", &endpoint],
-        None,
-    )?;
-    flatten_pages(
-        pages,
-        "GitHub returned an invalid paginated comments response",
-        "GitHub returned an invalid comments page",
-        "GitHub returned an invalid conversation comment",
     )
 }
 
