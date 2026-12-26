@@ -50,7 +50,7 @@ versionが`0.16.0`以上なら、該当commandの入力・応答仕様を確認�
 - `errors`と検索の省略・不完全状態を確認する。成功したPRで省略された承認・問題の一覧は空配列、レビュー判定・自動マージ・キューはnull。短縮時の必須チェックの網羅性は共通の`data.checks.required.completeness`を見る。報告済みのチェックや承認履歴だけではマージ可否は確定しない。
 - 状態・件数は`overview`、他は目的のコマンドから始める。検索・逆引きはリポジトリを指定する。
 - 直近のコメント・レビューは`--limit N`で取得し、`truncated`で省略の有無を確認する。
-- 未解決スレッドは一覧（成功時の`schemaVersion`は2）のIDと位置から選ぶ。本文・解決済みスレッド・折り畳み内・差分は必要時だけ取得する。
+- 未解決スレッドは一覧のIDと位置から選ぶ。CLI v0.16.0 から一覧は作成日時順から GitHub の応答順に変わり、`commentCount` と `lastUpdatedAt` を省く。全コマンド共通の `schemaVersion` は `1` のまま。本文・解決済みスレッド・折り畳み内・差分は必要時だけ取得する。
 - CIの集計と失敗は`pr checks TARGET --failed-only`で確認し、保留数も見る。保留中のジョブ名が必要なら`--failed-only`を外す。診断は必要時だけ、ログは`--include-failed-logs`指定時だけ取得する。
 - CI完了は`pr checks TARGET --wait --head SHA --failed-only`で待つ。レビューした版のSHAを渡す。待機開始時の版でよければ`--head current`を使う。終了コードと`data.status`、`data.requiredStatus`を確認する。合格は観測分のみで、未出現のチェックや必須条件の充足は保証しない。
 - 必須チェックが設定済みのときだけ`--required`を付ける。終了5で`waitingFor=checks`なら待機対象0件で期限切れ。終了6は必須分合格後に網羅性を確認できなかった場合。

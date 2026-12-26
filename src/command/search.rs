@@ -155,11 +155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_non_numeric_limit() {
-        assert!(limit_option("--limit=not-a-number", &mut std::iter::empty()).is_err());
-    }
-
-    #[test]
     fn rejects_scope_and_issue_type_qualifiers() {
         for query in [
             "repo:other/repo keyword",

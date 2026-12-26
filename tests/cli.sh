@@ -94,7 +94,7 @@ run_review_threads() {
   run_cli "$name.review_threads" "$@"
   test ! -s "$tmpdir/$name.review_threads.stderr"
   assert_json '
-    .schemaVersion == 2 and
+    .schemaVersion == 1 and
     (.observedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
     (.data | keys == ["reviewThreads"])
   ' "$tmpdir/$name.review_threads.stdout" >/dev/null
@@ -269,6 +269,7 @@ assert_argument_error_without_github search-missing-query search issues
 assert_argument_error_without_github search-empty-query search issues '' --repo riii111/dotfiles
 assert_argument_error_without_github search-invalid-repo search issues keyword --repo https://github.com/riii111/dotfiles
 assert_argument_error_without_github search-limit-zero search issues keyword --limit 0 --repo riii111/dotfiles
+assert_argument_error_without_github search-limit-non-numeric search issues keyword --limit=not-a-number --repo riii111/dotfiles
 assert_argument_error_without_github search-limit-high search issues keyword --limit 101 --repo riii111/dotfiles
 assert_argument_error_without_github search-limit-equals-zero search issues keyword --limit=0 --repo riii111/dotfiles
 assert_argument_error_without_github search-abbreviated-limit search issues keyword --lim 10 --repo riii111/dotfiles

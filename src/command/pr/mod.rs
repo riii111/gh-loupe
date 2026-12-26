@@ -181,16 +181,10 @@ pub(super) fn execute(
                 include_details,
             )?,
         )])),
-        Action::ReviewThreads { include_resolved } => {
-            let threads = review_threads::execute(&target, include_resolved)?;
-            return Ok(output::success_with_version(
-                Value::Object(Map::from_iter([(
-                    "reviewThreads".to_owned(),
-                    Value::Array(threads),
-                )])),
-                2,
-            ));
-        }
+        Action::ReviewThreads { include_resolved } => Value::Object(Map::from_iter([(
+            "reviewThreads".to_owned(),
+            Value::Array(review_threads::execute(&target, include_resolved)?),
+        )])),
     };
     Ok(output::success(data))
 }

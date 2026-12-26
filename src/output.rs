@@ -3,12 +3,8 @@ use std::time::SystemTime;
 use serde_json::{Map, Value};
 
 pub fn success(data: Value) -> Value {
-    success_with_version(data, 1)
-}
-
-pub fn success_with_version(data: Value, version: u8) -> Value {
     Value::Object(Map::from_iter([
-        ("schemaVersion".to_owned(), Value::from(version)),
+        ("schemaVersion".to_owned(), Value::from(1)),
         (
             "observedAt".to_owned(),
             Value::String(utc_rfc3339(SystemTime::now())),

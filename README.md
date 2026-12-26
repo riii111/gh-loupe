@@ -84,6 +84,9 @@ gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --failed-only --required --wa
 マージ候補の確認には `pr triage` を使います。作者指定では既定で Draft も含みます。`--exclude-drafts` で Draft を除外できます。
 AI に渡す JSON を短くするには `--compact` を付けます。[省略した項目の読み方](docs/reference.md#pull-request-triage)を参照してください。
 
+CLI v0.16.0 から、`pr review-threads` は作成日時順から GitHub の応答順に変わり、`commentCount` と `lastUpdatedAt` を省きます。
+全コマンド共通の `schemaVersion` は `1` のままです。
+
 番号で指定するときは、`--repo OWNER/REPO` を付けるとリポジトリを推定する通信を省けます。
 レビューした版のCIを待つときは、`--head` にその版のSHAを渡します。保留中のジョブ名も確認するには `--failed-only` を外します。
 
