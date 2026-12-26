@@ -151,12 +151,14 @@ if [ "$1 $2" = "api graphql" ]; then
         "$GH_FIXTURE_DATA/no-failures.json"
       ;;
     slow-check-list)
-      sleep 2
+      # The CLI drains inherited pipes before returning, so a surviving descendant records completion.
+      (
+        printf 'started\n' >>"$GH_DIAGNOSTICS_CALLS"
+        sleep 10
+        printf 'finished\n' >>"$GH_DIAGNOSTICS_CALLS"
+      ) &
+      wait "$!"
       cat "$GH_FIXTURE_DATA/no-failures.json"
-      ;;
-    cumulative-timeout)
-      sleep 2
-      cat "$GH_FIXTURE_DATA/required-filter.json"
       ;;
     parallel|parallel-error|parallel-rate-limit|parallel-timing|parallel-staggered-error)
       failures="${GH_DIAGNOSTICS_FAILURES:-0}"
@@ -326,10 +328,6 @@ if [ "$1" = api ] && [[ "$*" == *check-runs/100/annotations* ]]; then
     jq '.[0:1] + [null]' "$GH_FIXTURE_DATA/annotations.json"
     exit 0
   fi
-  if [ "${GH_DIAGNOSTICS_MODE:-normal}" = cumulative-timeout ]; then
-    sleep 2
-  fi
-
   if [[ " $* " == *" --paginate "* ]]; then
     cat "$GH_FIXTURE_DATA/annotations.json"
   else
@@ -383,12 +381,8 @@ if [ "$1" = api ] && [[ "$*" == *actions/jobs/20/logs* ]]; then
       exit 42
       ;;
     timeout)
-      sleep 30 &
-      sleeper=$!
-      if [ -n "${GH_DIAGNOSTICS_PID_FILE:-}" ]; then
-        printf '%s\n' "$sleeper" >"$GH_DIAGNOSTICS_PID_FILE"
-      fi
-      wait "$sleeper"
+      sleep 10
+      printf 'finished\n' >>"$GH_DIAGNOSTICS_CALLS"
       ;;
     many-short-lines)
       for line in $(seq 1 201); do

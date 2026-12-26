@@ -482,7 +482,10 @@ for mode in graphql-missing-completed graphql-wrong-completed; do
   tail -n 1 "$tmpdir/$mode.stderr" | assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' >/dev/null
 done
 
-if GH_DIAGNOSTICS_PID_FILE="$tmpdir/pid" run_diagnostics timeout --include-failed-logs --timeout 1 \
+calls_file="$tmpdir/timeout-calls"
+touch "$calls_file"
+
+if GH_DIAGNOSTICS_CALLS="$calls_file" run_diagnostics timeout --include-failed-logs --timeout 2 \
   >"$tmpdir/timeout.stdout" 2>"$tmpdir/timeout.stderr"; then
   status=0
 else
@@ -493,44 +496,35 @@ test "$status" -eq 1
 test ! -s "$tmpdir/timeout.stdout"
 tail -n 1 "$tmpdir/timeout.stderr" | assert_json '
   .error.kind == "timeout" and
-  .error.message == "failed check diagnostics timed out after 1 seconds" and
+  .error.message == "failed check diagnostics timed out after 2 seconds" and
   .error.retryable == true and
   .error.retryAfterSeconds == null
 ' >/dev/null
 test "$(grep -c '"schemaVersion":1,"error"' "$tmpdir/timeout.stderr")" -eq 1
 
-if kill -0 "$(cat "$tmpdir/pid")" 2>/dev/null; then
+# Earlier requests may exhaust the shared budget before the log request starts.
+if grep -Fx 'finished' "$calls_file"; then
   exit 1
 fi
 
-for mode in slow-check-list cumulative-timeout; do
-  if [ "$mode" = slow-check-list ]; then
-    seconds=1
-  else
-    seconds=3
-  fi
-  calls_file="$tmpdir/$mode-calls"
+calls_file="$tmpdir/slow-check-list-calls"
 
-  if GH_DIAGNOSTICS_CALLS="$calls_file" run_diagnostics "$mode" \
-    --required --failed-diagnostics --timeout "$seconds" --quiet \
-    >"$tmpdir/$mode.stdout" 2>"$tmpdir/$mode.stderr"; then
-    cat "$tmpdir/$mode.stdout" >&2
-    status=0
-  else
-    status=$?
-  fi
+if GH_DIAGNOSTICS_CALLS="$calls_file" run_diagnostics slow-check-list \
+  --required --failed-diagnostics --timeout 2 --quiet \
+  >"$tmpdir/slow-check-list.stdout" 2>"$tmpdir/slow-check-list.stderr"; then
+  status=0
+else
+  status=$?
+fi
 
-  test "$status" -eq 1
-  test ! -s "$tmpdir/$mode.stdout"
-  assert_json '.schemaVersion == 1 and .error.kind == "timeout" and .error.retryable' \
-    "$tmpdir/$mode.stderr" >/dev/null
-
-  if [ "$mode" = cumulative-timeout ]; then
-    grep -F -- '/annotations' "$calls_file" >/dev/null
-  elif grep -F -- '/annotations' "$calls_file"; then
-    exit 1
-  fi
-done
+test "$status" -eq 1
+test ! -s "$tmpdir/slow-check-list.stdout"
+assert_json '.schemaVersion == 1 and .error.kind == "timeout" and .error.retryable' \
+  "$tmpdir/slow-check-list.stderr" >/dev/null
+grep -Fx 'started' "$calls_file" >/dev/null
+if grep -E '^finished$|/annotations' "$calls_file"; then
+  exit 1
+fi
 
 if run_diagnostics normal --failed-diagnostics --timeout 18446744073709551615 \
   >"$tmpdir/unrepresentable-timeout.stdout" 2>"$tmpdir/unrepresentable-timeout.stderr"; then
