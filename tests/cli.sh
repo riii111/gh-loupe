@@ -1304,6 +1304,7 @@ assert_argument_error_without_github thread-query-passthrough \
 payloads_file="$tmpdir/thread-query.payloads"
 run_review_thread thread-query-shape GH_TEST_GRAPHQL_PAYLOADS_FILE="$payloads_file" -- \
   pr review-thread 42 thread-a thread-b --repo riii111/dotfiles
+# shellcheck disable=SC2016
 assert_json -s '
   length == 3 and
   .[0].variables.ids == ["thread-a", "thread-b"] and
