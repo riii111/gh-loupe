@@ -10,6 +10,7 @@ where
     let mut include_details = false;
     let mut limit = None;
     let mut since = None;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         1,
@@ -35,6 +36,7 @@ where
             }
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -42,6 +44,7 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Issue(super::Action::Comments {
             include_details,

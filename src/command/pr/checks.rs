@@ -19,6 +19,7 @@ where
     let mut head = None;
     let mut wait_timeout_seconds = 600;
     let mut wait_timeout_set = false;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         1,
@@ -38,6 +39,7 @@ where
                 wait_timeout_set = true;
                 return Ok(true);
             }
+
             match option {
                 "--wait" => wait = true,
                 "--head" | "--wait-timeout" => {
@@ -69,6 +71,7 @@ where
             Ok(true)
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -76,6 +79,7 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     validate_wait(wait, head.as_deref(), wait_timeout_set)?;
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Checks {
@@ -202,6 +206,7 @@ mod tests {
             "42",
         ]))
         .unwrap_or_else(|_| panic!("parse checks arguments"));
+
         let Args {
             action:
                 RootAction::Pr(Action::Checks {

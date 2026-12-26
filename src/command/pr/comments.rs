@@ -12,6 +12,7 @@ where
     let mut include_details = false;
     let mut limit = None;
     let mut since = None;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         1,
@@ -37,6 +38,7 @@ where
             }
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -44,6 +46,7 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Comments {
             include_details,
@@ -62,6 +65,7 @@ pub(super) fn execute(
     since: Option<&str>,
 ) -> Result<serde_json::Value> {
     let result = usecase::comments::execute(target, include_details, limit, since)?;
+
     let mut data = serde_json::Map::new();
     data.insert("comments".to_owned(), Value::Array(result.comments));
     if limit.is_some() || since.is_some() {

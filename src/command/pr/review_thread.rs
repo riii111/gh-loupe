@@ -9,6 +9,7 @@ where
 {
     let mut include_diff_hunk = false;
     let mut include_details = false;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         usize::MAX,
@@ -26,12 +27,14 @@ where
             _ => Ok(false),
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
             "the following arguments are required: target, review_thread_id",
         ));
     };
+
     let review_thread_ids = positionals.collect::<Vec<_>>();
     if review_thread_ids.is_empty() {
         return Err(argument_error(
@@ -41,6 +44,7 @@ where
     if review_thread_ids.len() > 20 {
         return Err(argument_error("review_thread_id accepts at most 20 IDs"));
     }
+
     for (index, review_thread_id) in review_thread_ids.iter().enumerate() {
         if review_thread_id.is_empty() {
             return Err(argument_error("review_thread_id must not be empty"));
@@ -55,6 +59,7 @@ where
         }
     }
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::ReviewThread {
             review_thread_ids,

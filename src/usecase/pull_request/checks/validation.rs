@@ -42,6 +42,7 @@ pub(super) fn validate_check_contexts(values: &[Value], required: bool) -> Resul
         if required && !is_required {
             continue;
         }
+
         let type_name = required_string(object, "__typename", "check context type")?;
         let details = match type_name {
             "CheckRun" => {
@@ -85,6 +86,7 @@ pub(super) fn validate_check_contexts(values: &[Value], required: bool) -> Resul
                 ));
             }
         };
+
         let bucket = CheckBucket::from_state(&details.state)?;
         checks.push(Check {
             name: details.name.to_owned(),
@@ -127,6 +129,7 @@ fn graphql_check_run_state(status: &str, conclusion: Option<&str>) -> Result<Str
             Exit::invalid_response("GitHub returned a completed check run without a conclusion")
         });
     }
+
     if conclusion.is_some() {
         return Err(Exit::invalid_response(
             "GitHub returned a non-completed check run with a conclusion",
@@ -183,6 +186,7 @@ pub(super) fn validate_annotations(response: &Value) -> Result<Vec<Annotation>> 
         .as_array()
         .ok_or_else(|| Exit::invalid_response("GitHub returned an invalid annotation response"))?;
     let mut annotations = Vec::new();
+
     for page in pages {
         let values = page
             .as_array()
@@ -194,6 +198,7 @@ pub(super) fn validate_annotations(response: &Value) -> Result<Vec<Annotation>> 
             annotations.push(annotation_from_object(object)?);
         }
     }
+
     annotations.sort_by(|left, right| {
         left.path
             .cmp(&right.path)
@@ -213,6 +218,7 @@ fn annotation_from_object(object: &Map<String, Value>) -> Result<Annotation> {
         required_string(object, "annotation_level", "annotation level")?.to_owned();
     let message = required_string(object, "message", "annotation message")?.to_owned();
     let title = nullable_string(object, "title", "annotation title")?.map(str::to_owned);
+
     Ok(Annotation {
         path,
         start_line,

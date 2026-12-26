@@ -23,6 +23,7 @@ where
             Ok(false)
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(sha) = positionals.next() else {
         return Err(argument_error("the following arguments are required: sha"));
@@ -33,6 +34,7 @@ where
         ));
     }
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::ForCommit { limit }),
         target: sha,

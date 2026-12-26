@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo_root/tests/assertions.sh"
+
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-triage.XXXXXX")"
 trap 'rm -f "$tmpdir/bin/gh" "$tmpdir/out" "$tmpdir/err" "$tmpdir/calls"; rmdir "$tmpdir/bin" "$tmpdir"' EXIT
 mkdir "$tmpdir/bin"
+
 cat > "$tmpdir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -80,24 +83,32 @@ fi
 GH
 chmod +x "$tmpdir/bin/gh"
 export PATH="$tmpdir/bin:$PATH"
+
 MODE=normal "$GH_LOUPE_BIN" pr triage 1 2 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.pullRequests | length == 1' "$tmpdir/out" >/dev/null
 assert_json '.data.errors[0].number == 2 and .data.errors[0].error.kind == "notFound" and .data.pullRequests[0].checks.required.pending == 1 and .data.pullRequests[0].checks.required.completeness == "unconfirmed" and .data.pullRequests[0].checks.problems[0].required == true' "$tmpdir/out" >/dev/null
+
 MODE=page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+
 assert_json '(.data.pullRequests[0].approvals | length) == 2 and
   .data.pullRequests[0].approvals[0].commitOid == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and
   .data.pullRequests[0].unresolvedThreads == 1' "$tmpdir/out" >/dev/null
+
 MODE=draft "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
 assert_json '.data.search.totalCount == 2 and .data.pullRequests[0].isDraft and [.data.pullRequests[].number] == [1,3]' "$tmpdir/out" >/dev/null
+
 for mode in changed-page changed-final changed-checks retry-changed; do
   MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
   assert_json '(.data.pullRequests | length) == 0 and .data.errors[0].number == 1' "$tmpdir/out" >/dev/null
 done
+
 status=0
 MODE=network "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+
 test "$status" -eq 1
 test ! -s "$tmpdir/out"
 assert_json '.error.kind == "network"' "$tmpdir/err" >/dev/null
+
 for input in numbers author; do
   status=0
   if [[ "$input" == numbers ]]; then
@@ -105,53 +116,72 @@ for input in numbers author; do
   else
     PATH=/nonexistent "$GH_LOUPE_BIN" pr triage --author @me --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/out"
   assert_json '.error.kind == "githubCli" and (.error.message | contains("failed to execute GitHub CLI"))' "$tmpdir/err" >/dev/null
 done
+
 for option in --repo --help; do
   status=0
   "$GH_LOUPE_BIN" pr triage --repo owner/repo --author "$option" >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+
   test "$status" -eq 2
   test ! -s "$tmpdir/out"
   grep -F 'argument --author: expected one argument' "$tmpdir/err" >/dev/null
 done
+
 CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err"
+
 assert_json '(.data.pullRequests | length) == 15' "$tmpdir/out" >/dev/null
 test "$(wc -l < "$tmpdir/calls" | tr -d ' ')" -eq 6
 test ! -s "$tmpdir/err"
+
 MODE=checks-page "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out"
 assert_json '.data.pullRequests[0].checks.required.pending == 2' "$tmpdir/out" >/dev/null
+
 for mode in retry retry-unknown; do
   : >"$tmpdir/calls"
   CALLS_FILE="$tmpdir/calls" MODE="$mode" "$GH_LOUPE_BIN" pr triage 1 --repo owner/repo >"$tmpdir/out"
+
   test "$(wc -l < "$tmpdir/calls")" -eq 2
   expected=BLOCKED
   if [[ "$mode" == retry-unknown ]]; then expected=UNKNOWN; fi
   jq -e --arg state "$expected" '.data.pullRequests[0] | .mergeStateStatus == $state and .mergeable == "MERGEABLE"' "$tmpdir/out" >/dev/null
 done
+
 : >"$tmpdir/calls"
 CALLS_FILE="$tmpdir/calls" MODE=exclude "$GH_LOUPE_BIN" pr triage --author @me --exclude-drafts --compact --repo owner/repo >"$tmpdir/out"
+
 test "$(wc -l < "$tmpdir/calls")" -eq 3
 assert_json '.data | [.pullRequests[].number] == [3] and .errors == [] and
   .pullRequests[0].approvals[0].author == "first" and
   .pullRequests[0].checks.problems == [{"name":"ci","state":"PENDING","required":true}]' "$tmpdir/out" >/dev/null
+
 MODE=normal "$GH_LOUPE_BIN" pr triage 2 --compact --repo owner/repo >"$tmpdir/out"
 assert_json '.data | .pullRequests == [] and .errors[0].number == 2 and (has("checks")|not)' "$tmpdir/out" >/dev/null
+
 status=0
 "$GH_LOUPE_BIN" pr triage 1 --exclude-drafts --repo owner/repo >"$tmpdir/out" 2>"$tmpdir/err" || status=$?
+
 test "$status" -eq 2
 test ! -s "$tmpdir/out"
 grep -F -- '--exclude-drafts requires --author' "$tmpdir/err" >/dev/null
+
 MODE=empty "$GH_LOUPE_BIN" pr triage 1 2 3 --compact --repo owner/repo >"$tmpdir/out"
+
 assert_json '.data | .checks.required.completeness == "unconfirmed" and .errors[0].number == 2 and
   [.pullRequests[].number] == [1,3] and (.pullRequests[0]|has("url")|not) and .pullRequests[1].url == "https://github.com/owner/repo/pull/1" and
   all(.pullRequests[]; ([has("approvals"),has("reviewDecision"),has("autoMergeRequest"),has("mergeQueueEntry"),(.checks|has("problems")),(.checks.required|has("completeness"))]|any|not))' "$tmpdir/out" >/dev/null
+
 : >"$tmpdir/calls"
 CALLS_FILE="$tmpdir/calls" MODE=normal "$GH_LOUPE_BIN" pr triage 1 3 4 5 6 7 8 9 10 11 --repo owner/repo >"$tmpdir/out"
+
 test "$(wc -l < "$tmpdir/calls")" -eq 6
 assert_json '[.data.pullRequests[].number] == [1,3,4,5,6,7,8,9,10,11]' "$tmpdir/out"
+
 MODE=mixed "$GH_LOUPE_BIN" pr triage 1 2 3 4 5 6 7 8 9 10 --repo owner/repo >"$tmpdir/out"
+
 assert_json '.data | [.pullRequests[].number] == [1,3,4,5,6,8,9,10] and
   [.errors[].number] == [2,7] and .errors[0].error.kind == "notFound" and
   .errors[1].error.kind == "invalidResponse" and .pullRequests[2].approvals[0].author == "next" and

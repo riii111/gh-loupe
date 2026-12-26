@@ -29,6 +29,7 @@ assert_argument_error() {
   else
     status=$?
   fi
+
   test "$status" -eq 2
   test ! -s "$tmpdir/$name.stdout"
   test ! -e "$tmpdir/$name.calls"
@@ -36,6 +37,7 @@ assert_argument_error() {
 
 run_files default GH_TEST_GRAPHQL_PAYLOADS_FILE="$tmpdir/default.payloads" "$GH_LOUPE_BIN" \
   pr files 42 --repo riii111/dotfiles
+
 assert_json '
   .schemaVersion == 1 and
   .data.files == [
@@ -60,6 +62,7 @@ assert_json -s '
 ' "$tmpdir/default.payloads" >/dev/null
 
 run_files limit-one "$GH_LOUPE_BIN" pr files 42 --repo riii111/dotfiles --limit 1
+
 assert_json '
   (.data.files | length) == 1 and
   .data.files[0].path == "src/new.rs" and
@@ -74,6 +77,7 @@ jq -e '.variables | .limit == 100 and .owner == "riii111" and .name == "dotfiles
 
 run_files server-truncated GH_TEST_PR_FILES=server-truncated "$GH_LOUPE_BIN" \
   pr files 42 --repo riii111/dotfiles --limit 100
+
 assert_json '
   .data.summary == {"total":4001,"additions":4001,"deletions":4002} and
   .data.totalCount == 4001 and
@@ -95,9 +99,11 @@ test "$(wc -l <"$tmpdir/url.stdout" | tr -d ' ')" -eq 1
 
 assert_argument_error limit-zero pr files 42 --repo riii111/dotfiles --limit 0
 assert_argument_error limit-high pr files 42 --repo riii111/dotfiles --limit 101
+
 for name in limit-zero limit-high; do
   grep -F 'between 1 and 100' "$tmpdir/$name.stderr" >/dev/null
 done
+
 assert_argument_error limit-equals-zero pr files 42 --repo riii111/dotfiles --limit=0
 assert_argument_error missing-limit-value pr files 42 --repo riii111/dotfiles --limit
 assert_argument_error unrecognized-limit-value pr files 42 --repo riii111/dotfiles --limit=true
@@ -113,11 +119,13 @@ assert_runtime_error() {
   local expected_kind="$2"
   shift 2
   local status
+
   if env PATH="$tmpdir/bin:$PATH" "$@" >"$tmpdir/$name.stdout" 2>"$tmpdir/$name.stderr"; then
     status=0
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$name.stdout"
   # shellcheck disable=SC2016

@@ -128,12 +128,14 @@ fn review_thread_node_from_nodes(
             &requested_ids.join(", "),
         ),
     })?;
+
     if node.get("__typename").and_then(Value::as_str) != Some("PullRequestReviewThread") {
         return Err(not_found(format!(
             "review thread not found: {}",
             null_node_id.unwrap_or(&requested_ids.join(", "))
         )));
     }
+
     let id = node.get("id").and_then(Value::as_str).ok_or_else(|| {
         invalid_response_with_context(
             &format!("GitHub review thread id must be a string{expected_context}"),
@@ -165,6 +167,7 @@ fn verify_pull_request(
                 review_thread_id,
             )
         })?;
+
     let repository = pagination::value_at(pull_request, &["repository", "nameWithOwner"])
         .map_err(|error| with_context(error, &format!("review thread {review_thread_id}")))?
         .as_str()
@@ -174,6 +177,7 @@ fn verify_pull_request(
                 review_thread_id,
             )
         })?;
+
     if number.to_string() != target.number || !repository.eq_ignore_ascii_case(&target.repository) {
         return Err(not_found(format!(
             "review thread {review_thread_id} not found in {}#{}",
@@ -202,6 +206,7 @@ fn append_detail_comment_pages(
             &variables,
             &format!("review thread {review_thread_id}"),
         )?;
+
         review_thread_node(&data, review_thread_id)?;
         pagination::take_value_at(data, &["node", "comments"])
             .map_err(|error| with_context(error, &format!("review thread {review_thread_id}")))
@@ -229,6 +234,7 @@ fn review_thread_node<'a>(data: &'a Value, review_thread_id: &str) -> Result<&'a
             "review thread not found: {review_thread_id}"
         )));
     }
+
     let id = node.get("id").and_then(Value::as_str).ok_or_else(|| {
         invalid_response_with_id("GitHub review thread id must be a string", review_thread_id)
     })?;

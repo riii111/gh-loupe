@@ -120,6 +120,7 @@ fn flatten_pages(
         return Err(Exit::invalid_response(response_message));
     };
     let mut items = Vec::new();
+
     for page in pages {
         let Value::Array(page) = page else {
             return Err(Exit::invalid_response(page_message));

@@ -16,6 +16,7 @@ fn project(response: Value, limit: usize) -> Result<Value> {
     let changed_files = required_count(response, "changedFiles", "pull request")?;
     let additions = required_count(response, "additions", "pull request")?;
     let deletions = required_count(response, "deletions", "pull request")?;
+
     let connection = response
         .get("files")
         .ok_or_else(|| Exit::invalid_response("GitHub pull request response omitted files"))?
@@ -27,12 +28,14 @@ fn project(response: Value, limit: usize) -> Result<Value> {
         .ok_or_else(|| Exit::invalid_response("GitHub files connection omitted nodes"))?
         .as_array()
         .ok_or_else(|| Exit::invalid_response("GitHub files connection nodes must be an array"))?;
+
     if nodes.len() as u64 > total_count || nodes.len() as u64 > changed_files || nodes.len() > limit
     {
         return Err(Exit::invalid_response(
             "GitHub files connection returned an invalid number of nodes",
         ));
     }
+
     let files = nodes.iter().map(project_file).collect::<Result<Vec<_>>>()?;
     let summary = Value::Object(Map::from_iter([
         ("total".to_owned(), Value::from(changed_files)),

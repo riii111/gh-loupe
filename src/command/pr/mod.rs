@@ -80,6 +80,7 @@ where
                     head_usage()
                 ))
             })?;
+
             Ok(super::Args {
                 action: super::Action::Pr(Action::Head),
                 target,
@@ -126,6 +127,7 @@ pub(super) fn execute(
         Action::ReviewThread { .. } => review_thread::argument_error,
         Action::ReviewThreads { .. } => review_threads::argument_error,
     };
+
     if let Action::Triage {
         numbers,
         author,
@@ -138,6 +140,7 @@ pub(super) fn execute(
     if let Action::ForCommit { limit } = &action {
         return for_commit::execute(target_value, repo, *limit);
     }
+
     let target = super::target::resolve_target(
         target_value,
         repo,
@@ -145,6 +148,7 @@ pub(super) fn execute(
         positive_pr_number,
         argument_error,
     )?;
+
     let data = match action {
         Action::Triage { .. } => unreachable!("triage returns before resolving a PR target"),
         Action::Checks {
@@ -186,6 +190,7 @@ pub(super) fn execute(
             Value::Array(review_threads::execute(&target, include_resolved)?),
         )])),
     };
+
     Ok(output::success(data))
 }
 

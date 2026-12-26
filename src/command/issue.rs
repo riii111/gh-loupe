@@ -61,6 +61,7 @@ pub(super) fn execute(
         Action::Relations { .. } => positive_graphql_number,
         Action::Overview | Action::Comments { .. } => super::target::positive_number,
     };
+
     let target = super::target::resolve_target(
         target_value,
         repo,
@@ -68,6 +69,7 @@ pub(super) fn execute(
         validate_number,
         argument_error,
     )?;
+
     let data = match action {
         Action::Overview => overview::execute(&target)?,
         Action::Comments {
@@ -77,6 +79,7 @@ pub(super) fn execute(
         } => comments::execute(&target, include_details, limit, since.as_deref())?,
         Action::Relations { limit } => relations::execute(&target, limit)?,
     };
+
     Ok(output::success(data))
 }
 

@@ -28,6 +28,7 @@ parallel_enter() {
   fi
   active=$((active + 1))
   printf '%s\n' "$active" >"$GH_DIAGNOSTICS_ACTIVE_FILE"
+
   if [ ! -f "${GH_DIAGNOSTICS_MAX_FILE}" ] || [ "$active" -gt "$(cat "$GH_DIAGNOSTICS_MAX_FILE")" ]; then
     printf '%s\n' "$active" >"$GH_DIAGNOSTICS_MAX_FILE"
   fi
@@ -69,6 +70,7 @@ parallel_barrier() {
   fi
   printf '%s\n' "$((started + 1))" >"$GH_DIAGNOSTICS_STARTED_FILE"
   parallel_unlock
+
   for _ in $(seq 1 5000); do
     parallel_lock
     started="$(cat "$GH_DIAGNOSTICS_STARTED_FILE")"
@@ -96,6 +98,7 @@ parallel_timing_barrier() {
   fi
   printf '%s\n' "$((count + 1))" >"$batch_file"
   parallel_unlock
+
   for _ in $(seq 1 5000); do
     parallel_lock
     count="$(cat "$batch_file")"
@@ -158,6 +161,7 @@ if [ "$1 $2" = "api graphql" ]; then
     parallel|parallel-error|parallel-rate-limit|parallel-timing|parallel-staggered-error)
       failures="${GH_DIAGNOSTICS_FAILURES:-0}"
       printf '%s' '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"head","statusCheckRollup":{"contexts":{"nodes":['
+
       if [ "$failures" -gt 0 ]; then
         for i in $(seq 1 "$failures"); do
           if [ "$i" -gt 1 ]; then
@@ -170,6 +174,7 @@ if [ "$1 $2" = "api graphql" ]; then
       ;;
     head-oid-changed)
       cursor="$(jq -r '(.variables.cursor // "initial")' <<<"$payload")"
+
       if [ "$cursor" = initial ]; then
         oid='head'
         page_info='{"hasNextPage":true,"endCursor":"head-change-cursor"}'
@@ -240,6 +245,7 @@ JSON
     *)
       actions_link='https://github.com/owner/repo/actions/runs/10/job/20?pr=42'
       conclusion=FAILURE
+
       if [ "${GH_DIAGNOSTICS_MODE:-normal}" = job-link-repository-mismatch ]; then
         actions_link='https://github.com/other/repo/actions/runs/10/job/20?pr=42'
       fi
@@ -265,12 +271,14 @@ if [ "$1" = api ] && [[ "$*" == *check-runs/*/annotations* ]] && [[ "${GH_DIAGNO
     printf 'simulated parallel failure %s\n' "$((check_run_id - 1000))" >&2
     exit 41
   fi
+
   if [ "${GH_DIAGNOSTICS_MODE}" = parallel-rate-limit ]; then
     parallel_barrier
     parallel_leave
     printf 'secondary rate limit; retry-after: 45\n' >&2
     exit 1
   fi
+
   if [ "${GH_DIAGNOSTICS_MODE}" = parallel-staggered-error ]; then
     if [ "$check_run_id" -eq 1001 ]; then
       printf '1\n' >"$GH_DIAGNOSTICS_STAGGERED_LOW_FILE"
@@ -298,6 +306,7 @@ if [ "$1" = api ] && [[ "$*" == *check-runs/*/annotations* ]] && [[ "${GH_DIAGNO
       exit 41
     fi
   fi
+
   if [ "${GH_DIAGNOSTICS_MODE}" = parallel-timing ]; then
     parallel_timing_barrier
   fi
@@ -320,6 +329,7 @@ if [ "$1" = api ] && [[ "$*" == *check-runs/100/annotations* ]]; then
   if [ "${GH_DIAGNOSTICS_MODE:-normal}" = cumulative-timeout ]; then
     sleep 2
   fi
+
   if [[ " $* " == *" --paginate "* ]]; then
     cat "$GH_FIXTURE_DATA/annotations.json"
   else
@@ -406,6 +416,7 @@ if [ "$1" = api ] && [[ "$*" == *actions/jobs/20/logs* ]]; then
       exit 0
       ;;
   esac
+
   for line in $(seq 1 205); do
     printf 'line-%03d\n' "$line"
   done

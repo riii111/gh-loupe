@@ -57,6 +57,7 @@ pub fn execute(target: &Target, limit: i32) -> Result<Value> {
             "limit": limit,
         }),
     )?;
+
     let data = object(&data)?;
     let repository = required_value(data, "repository")?;
     if repository.is_null() {
@@ -67,6 +68,7 @@ pub fn execute(target: &Target, limit: i32) -> Result<Value> {
     if !returned_repository.eq_ignore_ascii_case(&target.repository) {
         return Err(invalid_graphql_response());
     }
+
     let issue = required_value(repository, "issue")?;
     if issue.is_null() {
         return Err(issue_not_found(target));
@@ -126,6 +128,7 @@ fn project_connection(issue: &Map<String, Value>, field: &str, limit: i32) -> Re
         .map(project_summary)
         .collect::<Result<Vec<_>>>()?;
     let items = items.into_iter().take(expected_nodes).collect();
+
     let mut result = Map::new();
     result.insert("items".to_owned(), Value::Array(items));
     result.insert("totalCount".to_owned(), Value::from(total_count));
@@ -145,6 +148,7 @@ fn project_summary(value: &Value) -> Result<Value> {
     if !valid_repository(repository) {
         return Err(invalid_graphql_response());
     }
+
     let number = integer_field(value, "number")?;
     if number == 0 {
         return Err(invalid_graphql_response());
@@ -270,6 +274,7 @@ mod tests {
         let issue = json!({
             "subIssues": {"nodes": [summary("owner/repository", 1), summary("owner/repository", 2)], "totalCount": 3}
         });
+
         let result = project_connection(
             issue.as_object().unwrap_or_else(|| panic!("object")),
             "subIssues",

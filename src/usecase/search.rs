@@ -22,6 +22,7 @@ pub fn for_commit(repository: &str, sha: &str, limit: usize) -> Result<Value> {
         .iter()
         .map(|item| project_item(item, ItemKind::PullRequestCommit))
         .collect::<Result<Vec<_>>>()?;
+
     let truncated = pull_requests.len() > limit || (limit == 100 && pull_requests.len() == limit);
     let pull_requests = pull_requests.into_iter().take(limit).collect();
 
@@ -58,11 +59,13 @@ fn project_search_response(
         .ok_or_else(|| Exit::invalid_response("GitHub response omitted items"))?
         .as_array()
         .ok_or_else(|| Exit::invalid_response("GitHub search items must be an array"))?;
+
     if (items.len() as u64) > total_count {
         return Err(Exit::invalid_response(
             "GitHub search total_count is smaller than items",
         ));
     }
+
     let items = items
         .iter()
         .map(|item| project_item(item, kind))
@@ -94,6 +97,7 @@ fn project_item(item: &Value, kind: ItemKind) -> Result<Value> {
     let item = item
         .as_object()
         .ok_or_else(|| Exit::invalid_response("GitHub search item must be an object"))?;
+
     match kind {
         ItemKind::Issue if item.contains_key("pull_request") => Err(Exit::invalid_response(
             "GitHub search returned a pull request for issue search",
@@ -127,6 +131,7 @@ fn project_item(item: &Value, kind: ItemKind) -> Result<Value> {
                 "updatedAt".to_owned(),
                 Value::String(required_string(item, "updated_at", "search item")?.to_owned()),
             );
+
             match kind {
                 ItemKind::Issue => {
                     result.insert(
@@ -237,6 +242,7 @@ mod tests {
             "incomplete_results": false,
             "items": [issue(1)]
         });
+
         assert_eq!(
             project_search_response(response, "owner/repo", 20, ItemKind::Issue)
                 .unwrap_or_else(|_| panic!("valid response")),
@@ -264,9 +270,11 @@ mod tests {
             "incomplete_results": true,
             "items": [pull_request(1)]
         });
+
         let result =
             project_search_response(response, "owner/repo", 20, ItemKind::PullRequestSearch)
                 .unwrap_or_else(|_| panic!("valid response"));
+
         assert_eq!(result["pullRequests"][0]["isDraft"], false);
         assert_eq!(result["incompleteResults"], true);
         assert_eq!(result["pullRequests"][0].as_object().map(Map::len), Some(6));

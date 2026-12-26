@@ -19,6 +19,7 @@ run_checks() {
 }
 
 GH_TEST_ARGS_FILE="$tmpdir/default-args" run_checks success >"$tmpdir/default.json"
+
 assert_json '
   .schemaVersion == 1 and
   (.observedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
@@ -28,22 +29,26 @@ assert_json '
   all(.data.checks[]; keys == ["bucket", "completedAt", "link", "name", "startedAt", "state", "workflow"])
 ' "$tmpdir/default.json" >/dev/null
 test "$(wc -l <"$tmpdir/default.json" | tr -d ' ')" -eq 1
+
 if grep -Fx -- '--required' "$tmpdir/default-args" >/dev/null; then
   exit 1
 fi
 
 GH_TEST_ARGS_FILE="$tmpdir/args" run_checks success --required >"$tmpdir/required.json"
+
 test "$(wc -l <"$tmpdir/required.json" | tr -d ' ')" -eq 1
 grep -Fx -- '--required' "$tmpdir/args" >/dev/null
 assert_json '.data.checks | length == 3' "$tmpdir/required.json" >/dev/null
 
 for bucket in pending fail; do
   run_checks "startup-$bucket" --failed-only >"$tmpdir/startup.json"
+
   assert_json '.data.summary.failed == 1 and .data.summary.pending == 0 and
     [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.json" >/dev/null
 done
 
 run_checks failed --failed-only >"$tmpdir/failed-only.json"
+
 assert_json '
   .data.summary == {"total":5,"passed":2,"pending":1,"failed":2} and
   [.data.checks[].name] == ["cancelled", "failed"] and
@@ -52,6 +57,7 @@ assert_json '
 
 GH_TEST_ARGS_FILE="$tmpdir/failed-only-required-args" \
   run_checks failed --failed-only --required >"$tmpdir/failed-only-required.json"
+
 if grep -Fx -- '--failed-only' "$tmpdir/failed-only-required-args" >/dev/null; then
   exit 1
 fi
@@ -69,6 +75,7 @@ if run_checks invalid-with-failure --failed-only \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/failed-only-invalid.stdout"
 assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' \
@@ -86,6 +93,7 @@ if (
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/unexpected-status.stdout"
 assert_json '.schemaVersion == 1 and .error.kind == "githubCli"' \
@@ -97,12 +105,14 @@ if GH_TEST_SIGNAL=1 run_checks signal \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/signal.stdout"
 assert_json '.schemaVersion == 1 and .error.kind == "githubCli" and .error.message == "GitHub CLI terminated by signal"' \
   "$tmpdir/signal.stderr" >/dev/null
 
 run_checks nullable >"$tmpdir/nullable.json"
+
 assert_json '
   all(.data.checks[]; has("link") and has("workflow") and has("startedAt") and has("completedAt")) and
   .data.checks[0].link == null and
@@ -136,6 +146,7 @@ for mode in missing wrong-type wrong-metadata-type unknown object; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   test "$(wc -l <"$tmpdir/$mode.stderr" | tr -d ' ')" -eq 1
@@ -148,6 +159,7 @@ if run_checks authentication --failed-only >"$tmpdir/auth.stdout" 2>"$tmpdir/aut
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/auth.stdout"
 assert_json '.error.kind == "authentication" and .error.retryable == false' "$tmpdir/auth.stderr" >/dev/null
@@ -158,6 +170,7 @@ for mode in missing-pr missing-repository; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   assert_json '.error.kind == "notFound" and .error.retryable == false' \

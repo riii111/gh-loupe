@@ -9,6 +9,7 @@ where
 {
     let mut include_body = false;
     let mut include_details = false;
+
     let parsed =
         super::super::parse_subcommand_args(values, 1, argument_error, print_help, |option, _| {
             match option {
@@ -23,6 +24,7 @@ where
                 _ => Ok(false),
             }
         })?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -30,11 +32,13 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     if include_details && !include_body {
         return Err(argument_error(
             "argument --include-details: requires --include-body",
         ));
     }
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Overview {
             include_body,

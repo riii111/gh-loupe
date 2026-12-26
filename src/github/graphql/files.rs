@@ -36,6 +36,7 @@ pub fn pull_request_files(target: &Target, limit: usize) -> Result<Value> {
         .number
         .parse::<i32>()
         .map_err(|_| invalid_graphql_response())?;
+
     let data = query(
         FILES_QUERY,
         &json!({
@@ -45,6 +46,7 @@ pub fn pull_request_files(target: &Target, limit: usize) -> Result<Value> {
             "limit": limit,
         }),
     )?;
+
     let pull_request = pagination::take_value_at(data, &["repository", "pullRequest"])?;
     if pull_request.is_null() {
         return Err(Exit::Runtime(RuntimeError::not_found(format!(
@@ -65,6 +67,7 @@ fn validate_response(pull_request: &Value) -> Result<()> {
             return Err(invalid_graphql_response());
         }
     }
+
     let files = pull_request
         .get("files")
         .and_then(Value::as_object)
@@ -72,6 +75,7 @@ fn validate_response(pull_request: &Value) -> Result<()> {
     if !files.get("totalCount").is_some_and(Value::is_u64) {
         return Err(invalid_graphql_response());
     }
+
     let nodes = files
         .get("nodes")
         .and_then(Value::as_array)
@@ -86,6 +90,7 @@ fn validate_response(pull_request: &Value) -> Result<()> {
             return Err(invalid_graphql_response());
         }
     }
+
     let page_info = files
         .get("pageInfo")
         .and_then(Value::as_object)

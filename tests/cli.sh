@@ -9,8 +9,10 @@ source "$repo_root/tests/assertions.sh"
 export GH_FIXTURE_DATA="$repo_root/tests/fixtures/data/gh"
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/gh-loupe-cli.XXXXXX")"
 trap 'rm -rf "$tmpdir"' EXIT
+
 GH_LOUPE_PACKAGE_VERSION="$(cargo metadata --no-deps --format-version 1 --manifest-path "$repo_root/Cargo.toml" | jq -r '.packages[] | select(.name == "gh-loupe") | .version')"
 export GH_LOUPE_PACKAGE_VERSION
+
 mkdir -p "$tmpdir/bin" "$tmpdir/rust"
 cp "$repo_root/tests/fixtures/gh" "$tmpdir/bin/gh"
 chmod +x "$tmpdir/bin/gh"
@@ -92,6 +94,7 @@ run_review_threads() {
   local name="$1"
   shift
   run_cli "$name.review_threads" "$@"
+
   test ! -s "$tmpdir/$name.review_threads.stderr"
   assert_json '
     .schemaVersion == 1 and
@@ -104,6 +107,7 @@ run_review_thread() {
   local name="$1"
   shift
   run_cli "$name.review_thread" "$@"
+
   test ! -s "$tmpdir/$name.review_thread.stderr"
   assert_json '
     .schemaVersion == 1 and
@@ -150,6 +154,7 @@ run_overview() {
   local name="$1"
   shift
   run_cli "$name.overview" "$@"
+
   test ! -s "$tmpdir/$name.overview.stderr"
 }
 
@@ -197,6 +202,7 @@ run_comments() {
   local name="$1"
   shift
   run_cli "$name.comments" "$@"
+
   test ! -s "$tmpdir/$name.comments.stderr"
   assert_json '
     .schemaVersion == 1 and
@@ -220,6 +226,7 @@ test "$(cat "$tmpdir/root-version.stdout")" = "gh-loupe $GH_LOUPE_PACKAGE_VERSIO
 run_cli pr-help -- pr --help
 test ! -s "$tmpdir/pr-help.stderr"
 grep -F 'usage: gh-loupe pr ' "$tmpdir/pr-help.stdout" >/dev/null
+
 for subcommand in triage head overview comments files reviews review-threads review-thread checks for-commit; do
   grep -E "^[[:space:]]+${subcommand}[[:space:]]+" "$tmpdir/pr-help.stdout" >/dev/null
 done
@@ -228,6 +235,7 @@ run_cli issue-help -- issue --help
 test ! -s "$tmpdir/issue-help.stderr"
 grep -F 'usage: gh-loupe issue ' \
   "$tmpdir/issue-help.stdout" >/dev/null
+
 for subcommand in overview comments relations; do
   grep -E "^[[:space:]]+${subcommand}[[:space:]]+" "$tmpdir/issue-help.stdout" >/dev/null
 done
@@ -248,10 +256,12 @@ grep -F 'usage: gh-loupe search ' "$tmpdir/search-help.stdout" >/dev/null
 for subcommand in issues prs; do
   grep -E "^[[:space:]]+${subcommand}[[:space:]]+" "$tmpdir/search-help.stdout" >/dev/null
 done
+
 run_cli search-issues-help -- search issues --help
 grep -F 'usage: gh-loupe search issues [-h] [--repo REPO] [--limit N] query' \
   "$tmpdir/search-issues-help.stdout" >/dev/null
 grep -F -- '--limit N' "$tmpdir/search-issues-help.stdout" >/dev/null
+
 run_cli for-commit-help -- pr for-commit --help
 grep -F 'usage: gh-loupe pr for-commit [-h] [--repo REPO] [--limit N] sha' \
   "$tmpdir/for-commit-help.stdout" >/dev/null
@@ -277,6 +287,7 @@ assert_argument_error_without_github search-abbreviated-limit search issues keyw
 search_calls_file="$tmpdir/search.calls"
 run_cli search-issues-default "GH_TEST_CALLS_FILE=$search_calls_file" -- \
   search issues 検索 --repo riii111/dotfiles
+
 assert_json '
   .schemaVersion == 1 and
   (.data | keys == ["incompleteResults","issues","repository","totalCount","truncated"]) and
@@ -291,6 +302,7 @@ grep -Fx 'api --method GET search/issues?q=%E6%A4%9C%E7%B4%A2%20repo%3Ariii111%2
   "$search_calls_file" >/dev/null
 
 run_cli search-prs-default -- search prs keyword --repo riii111/dotfiles
+
 assert_json '
   .data.repository == "riii111/dotfiles" and
   [.data.pullRequests[].number] == [10,11] and
@@ -314,10 +326,12 @@ run_cli search-truncated GH_TEST_SEARCH_RESPONSE=truncated -- \
   search issues keyword --repo riii111/dotfiles --limit 2
 assert_json '.data.totalCount == 3 and .data.truncated == true and (.data.issues | length == 2)' \
   "$tmpdir/search-truncated.stdout" >/dev/null
+
 run_cli search-incomplete GH_TEST_SEARCH_RESPONSE=incomplete -- \
   search issues keyword --repo riii111/dotfiles
 assert_json '.data.truncated == false and .data.incompleteResults == true and .data.issues == []' \
   "$tmpdir/search-incomplete.stdout" >/dev/null
+
 assert_argument_error_without_github search-scope-and-type \
   search issues 'repo:other/repo is:pr type:issue type:pr keyword' --repo riii111/dotfiles
 
@@ -325,6 +339,7 @@ for response in wrapper missing-total wrong-total wrong-incomplete invalid-item 
   assert_runtime_failure "search-$response" invalidResponse runtime \
     GH_TEST_SEARCH_RESPONSE="$response" -- search issues keyword --repo riii111/dotfiles
 done
+
 for response in pr-marker missing-draft wrong-draft; do
   assert_runtime_failure "search-$response" invalidResponse runtime \
     GH_TEST_SEARCH_RESPONSE="$response" -- search prs keyword --repo riii111/dotfiles
@@ -356,16 +371,19 @@ assert_json '.data.pullRequests[0].number == 1 and .data.truncated == false' \
 
 run_cli for-commit-multiple GH_TEST_COMMIT_RESPONSE=multiple -- \
   pr for-commit 0123456789abcdef0123456789abcdef01234567 --repo riii111/dotfiles
+
 assert_json '
   [.data.pullRequests[].number] == [10,11] and
   [.data.pullRequests[].isDraft] == [false,true] and
   (.data.pullRequests | all(keys == ["isDraft","number","state","title","updatedAt","url"])) and
   .data.truncated == false
 ' "$tmpdir/for-commit-multiple.stdout" >/dev/null
+
 run_cli for-commit-truncated GH_TEST_COMMIT_RESPONSE=truncated -- \
   pr for-commit 0123456 --repo riii111/dotfiles --limit 2
 assert_json '.data.truncated == true and (.data.pullRequests | length == 2)' \
   "$tmpdir/for-commit-truncated.stdout" >/dev/null
+
 run_cli for-commit-limit-one -- pr for-commit 0123456 --repo riii111/dotfiles --limit 1
 assert_json '(.data.pullRequests | length) == 1 and .data.truncated == true' \
   "$tmpdir/for-commit-limit-one.stdout" >/dev/null
@@ -404,6 +422,7 @@ grep -F 'usage: gh-loupe pr head ' "$tmpdir/head-help.stdout" >/dev/null
 assert_argument_error_without_github head-missing pr head
 assert_argument_error_without_github head-invalid pr head 0
 assert_argument_error_without_github head-conflict pr head https://github.com/riii111/dotfiles/pull/42 --repo other/repo
+
 for mode in url number; do
   target=(42 --repo riii111/dotfiles)
   if [ "$mode" = url ]; then
@@ -418,6 +437,7 @@ for mode in url number; do
     "$tmpdir/head-$mode.stdout" >/dev/null
 done
 assert_runtime_failure head-missing-pr notFound runtime GH_TEST_MISSING_PR=1 -- pr head 42 --repo riii111/dotfiles
+
 for sha in short zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz; do
   assert_runtime_failure "head-invalid-$sha" invalidResponse runtime "GH_TEST_HEAD_SHA=$sha" -- pr head 42 --repo riii111/dotfiles
 done
@@ -438,6 +458,7 @@ for invalid_target in typo 0 000 -1 \
   grep -F "argument subcommand: invalid choice: '$invalid_target'" \
     "$tmpdir/bare-pr-invalid-${#invalid_target}.stderr" >/dev/null
 done
+
 assert_argument_error_without_github bare-pr-range-outside pr 2147483648
 grep -F "argument subcommand: invalid choice: '2147483648'" \
   "$tmpdir/bare-pr-range-outside.stderr" >/dev/null
@@ -502,6 +523,7 @@ done
 
 issue_calls_file="$tmpdir/issue.calls"
 run_cli issue-default "GH_TEST_CALLS_FILE=$issue_calls_file" -- issue overview 42
+
 test ! -s "$tmpdir/issue-default.stderr"
 assert_json '
   .schemaVersion == 1 and
@@ -538,6 +560,7 @@ run_cli issue-overview-timing \
   "GH_TEST_ISSUE_TIMING_FILE=$issue_timing_file" \
   GH_TEST_ISSUE_DELAY=0.2 -- \
   issue overview 42 --repo riii111/dotfiles
+
 test "$(wc -l <"$issue_timing_file")" -eq 2
 test "$(sed -n '1p' "$issue_timing_file" | cut -d' ' -f2)" = start
 test "$(sed -n '2p' "$issue_timing_file" | cut -d' ' -f2)" = end
@@ -548,12 +571,14 @@ assert_runtime_failure issue-error-precedence notFound issue \
   issue overview 42 --repo riii111/dotfiles
 
 run_cli issue-url -- issue overview https://github.com/riii111/dotfiles/issues/42
+
 test ! -s "$tmpdir/issue-url.stderr"
 test "$(wc -l <"$tmpdir/issue-url.stdout" | tr -d ' ')" -eq 1
 assert_json '.schemaVersion == 1 and .data.issue.number == 42 and (.data | has("comments") | not)' \
   "$tmpdir/issue-url.stdout" >/dev/null
 
 run_cli issue-nullable GH_TEST_ISSUE_RESPONSE=nullable -- issue overview 42 --repo riii111/dotfiles
+
 jq -e '
   .data.issue == {
     "number":42,
@@ -585,6 +610,7 @@ if env PATH="$tmpdir/bin:$PATH" "$tmpdir/rust/gh-loupe" \
 else
   issue_status=$?
 fi
+
 test "$issue_status" -eq 2
 test ! -s "$tmpdir/issue-conflicting-repo.stdout"
 grep -F 'usage: gh-loupe issue overview ' \
@@ -625,6 +651,7 @@ if env PATH="$tmpdir/missing-gh" "$tmpdir/rust/gh-loupe" issue overview 42 --rep
 else
   issue_status=$?
 fi
+
 test "$issue_status" -ne 0
 test ! -s "$tmpdir/issue-spawn.stdout"
 test "$(wc -l <"$tmpdir/issue-spawn.stderr")" -eq 1
@@ -639,6 +666,7 @@ assert_json '
 issue_comments_calls_file="$tmpdir/issue-comments.calls"
 run_cli issue-comments-default "GH_TEST_CALLS_FILE=$issue_comments_calls_file" -- \
   issue comments https://github.com/riii111/dotfiles/issues/42
+
 test ! -s "$tmpdir/issue-comments-default.stderr"
 # shellcheck disable=SC2016
 assert_json '
@@ -662,6 +690,7 @@ test "$(wc -l <"$issue_comments_calls_file")" -eq 2
 
 run_cli issue-comments-include-details "GH_TEST_CALLS_FILE=$tmpdir/issue-comments-include-details.calls" -- \
   issue comments 42 --repo riii111/dotfiles --include-details
+
 assert_json '
   (.data.comments | all(.detailsOmitted == false)) and
   (.data.comments | map(select(.id == "IC_z"))[0].body) == "comment\n<details data-source=\"bot\">\n<summary>証拠</summary>\n省略\n</details>\nreply" and
@@ -671,6 +700,7 @@ test "$(wc -l <"$tmpdir/issue-comments-include-details.stdout")" -eq 1
 
 run_cli issue-comments-limit-since GH_TEST_ISSUE_COMMENTS=success -- \
   issue comments 42 --repo riii111/dotfiles --limit 1 --since 2026-01-01T01:30:00Z
+
 assert_json '
   (.data | keys == ["comments","repository","totalCount","truncated"]) and
   [.data.comments[].id] == ["IC_z"] and
@@ -701,6 +731,7 @@ assert_runtime_failure issue-comments-pr-marker invalidResponse issue \
 grep -F 'use the pr commands' "$tmpdir/issue-comments-pr-marker.issue.stderr" >/dev/null
 assert_runtime_failure issue-comments-null-pr-marker invalidResponse issue \
   GH_TEST_ISSUE_RESPONSE=null-pr-marker -- issue comments 42 --repo riii111/dotfiles
+
 for response in invalid-page invalid-item missing-field wrong-type; do
   assert_runtime_failure "issue-comments-$response" invalidResponse issue \
     GH_TEST_ISSUE_COMMENTS="$response" -- issue comments 42 --repo riii111/dotfiles
@@ -709,6 +740,7 @@ assert_runtime_failure issue-comments-page-failure githubCli issue \
   GH_TEST_ISSUE_COMMENTS_FAILURE=1 -- issue comments 42 --repo riii111/dotfiles
 
 assert_argument_error issue-relations-missing-target issue relations
+
 for command in relations comments; do
   for limit in 0 101; do
     assert_argument_error_without_github "issue-$command-limit-$limit" issue "$command" 42 --limit "$limit"
@@ -716,7 +748,9 @@ for command in relations comments; do
   assert_argument_error_without_github "issue-$command-limit-equals" issue "$command" 42 --limit=0
   assert_argument_error_without_github "issue-$command-abbreviated-limit" issue "$command" 42 --lim 10
 done
+
 assert_argument_error issue-comments-abbreviated-include-details issue comments 42 --incl
+
 for resource in pr issue; do
   for timestamp in 2026-01-01T10:00:00+09:00 2026-01-01T01:00:00.000Z 2026-01-01T01:00:00+00:00; do
     name="$resource-comments-since-$timestamp"
@@ -744,6 +778,7 @@ grep -F -- '--limit N           return the latest 1 through 100 comments' \
   "$tmpdir/pr-comments-help.stdout" >/dev/null
 grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP (YYYY-MM-DDTHH:MM:SS[.fraction] followed by Z or ±HH:MM)' \
   "$tmpdir/pr-comments-help.stdout" >/dev/null
+
 run_cli issue-comments-help -- issue comments --help
 grep -F 'usage: gh-loupe issue comments [-h] [--repo REPO] [--include-details] [--limit N] [--since TIMESTAMP] target' \
   "$tmpdir/issue-comments-help.stdout" >/dev/null
@@ -756,6 +791,7 @@ grep -F -- '--since TIMESTAMP   return comments updated after TIMESTAMP (YYYY-MM
 
 run_cli issue-relations-default "GH_TEST_CALLS_FILE=$tmpdir/relations.calls" -- \
   issue relations 42 --repo riii111/dotfiles
+
 test ! -s "$tmpdir/issue-relations-default.stderr"
 assert_json '
   .schemaVersion == 1 and
@@ -775,10 +811,12 @@ run_cli issue-relations-limit "GH_TEST_RELATIONS_RESPONSE=success" -- \
   issue relations 42 --repo riii111/dotfiles --limit=2
 assert_json '.data.subIssues.totalCount == 3 and .data.subIssues.truncated and (.data.subIssues.items | length == 2)' \
   "$tmpdir/issue-relations-limit.stdout" >/dev/null
+
 run_cli issue-relations-empty GH_TEST_RELATIONS_RESPONSE=empty -- \
   issue relations 42 --repo riii111/dotfiles --limit 1
 assert_json '.data.parent == null and .data.subIssues == {"items":[],"totalCount":0,"truncated":false} and .data.blockedBy.items == [] and .data.blocking.items == []' \
   "$tmpdir/issue-relations-empty.stdout" >/dev/null
+
 for response in wrong-repo wrong-issue missing wrong-type wrong-state-reason wrong-assignees; do
   assert_runtime_failure "issue-relations-$response" invalidResponse runtime \
     GH_TEST_RELATIONS_RESPONSE="$response" -- issue relations 42 --repo riii111/dotfiles
@@ -787,6 +825,7 @@ assert_runtime_failure issue-relations-graphql-error authorization runtime \
   GH_TEST_RELATIONS_GRAPHQL_ERROR=1 -- issue relations 42 --repo riii111/dotfiles
 
 run_overview overview-default -- pr overview 42 --repo riii111/dotfiles
+
 assert_json '
   .schemaVersion == 1 and
   (.observedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
@@ -819,6 +858,7 @@ assert_json '.data.checks | .failed == 1 and .pending == 0 and .all.failed == 1 
   "$tmpdir/overview-startup.overview.stdout" >/dev/null
 
 run_overview overview-body -- pr overview 42 --repo riii111/dotfiles --include-body
+
 assert_json '
   .data.pullRequest.body == "intent\nevidence\nafter" and
   .data.pullRequest.detailsOmitted == true and
@@ -827,6 +867,7 @@ assert_json '
 
 run_overview overview-body-with-details -- pr overview 42 --repo riii111/dotfiles \
   --include-body --include-details
+
 assert_json '
   .data.pullRequest.body == "intent\n<details data-source=\"bot\">\n<summary>evidence</summary>\nsecret\n</details>\nafter" and
   .data.pullRequest.detailsOmitted == false
@@ -834,6 +875,7 @@ assert_json '
 
 run_overview overview-null-body GH_OVERVIEW_NULL_FIELDS=1 -- \
   pr overview 42 --repo riii111/dotfiles --include-body
+
 assert_json '
   .data.pullRequest.body == null and
   .data.pullRequest.detailsOmitted == false
@@ -855,11 +897,13 @@ done
 mkdir "$tmpdir/overview-started"
 run_overview overview-concurrent "GH_OVERVIEW_STARTED=$tmpdir/overview-started" -- \
   pr overview 42 --repo riii111/dotfiles
+
 for operation in graphql required all; do
   test -f "$tmpdir/overview-started/$operation"
 done
 
 run_overview overview-null-fields GH_OVERVIEW_NULL_FIELDS=1 -- pr overview 42 --repo riii111/dotfiles
+
 assert_json '
   .data.pullRequest.state == null and
   .data.pullRequest.isDraft == null and
@@ -879,6 +923,7 @@ done
 
 run_overview overview-empty-all GH_OVERVIEW_ALL_CHECKS=no-checks GH_OVERVIEW_CHECKS=no-checks -- \
   pr overview 42 --repo riii111/dotfiles
+
 assert_json -s '
   .[0].data.pullRequest == .[1].data.pullRequest and
   .[1].data.checks == {
@@ -894,6 +939,7 @@ grep -F 'gh-loupe pr overview: error: argument --include-details: requires --inc
   "$tmpdir/overview-details-without-body.argument.stderr" >/dev/null
 assert_argument_error overview-include-body-equals pr overview 42 --include-body=true
 assert_argument_error overview-invalid-target pr overview nope --repo riii111/dotfiles
+
 assert_overview_runtime_error overview-unknown-bucket invalidResponse false \
   GH_OVERVIEW_CHECKS=unknown -- pr overview 42 --repo riii111/dotfiles
 assert_overview_runtime_error overview-all-unknown-bucket invalidResponse false \
@@ -902,6 +948,7 @@ assert_overview_runtime_error overview-required-failure githubCli false \
   GH_OVERVIEW_REQUIRED_FAILURE=1 -- pr overview 42 --repo riii111/dotfiles
 assert_overview_runtime_error overview-all-failure githubCli false \
   GH_OVERVIEW_ALL_FAILURE=1 -- pr overview 42 --repo riii111/dotfiles
+
 assert_overview_runtime_error_message overview-required-before-all-failure githubCli false \
   'simulated required checks failure' \
   GH_OVERVIEW_REQUIRED_FAILURE=1 GH_OVERVIEW_ALL_FAILURE=1 -- \
@@ -910,6 +957,7 @@ assert_overview_runtime_error_message overview-graphql-before-check-failures git
   'GitHub GraphQL error: [{"message":"simulated GraphQL failure"}]' \
   GH_TEST_GRAPHQL_ERROR=1 GH_OVERVIEW_REQUIRED_FAILURE=1 GH_OVERVIEW_ALL_FAILURE=1 -- \
   pr overview 42 --repo riii111/dotfiles
+
 assert_overview_runtime_error overview-graphql-unauthorized authentication false \
   GH_TEST_GRAPHQL_ERROR=1 GH_TEST_GRAPHQL_ERROR_TYPE=UNAUTHORIZED -- \
   pr overview 42 --repo riii111/dotfiles
@@ -925,6 +973,7 @@ assert_overview_runtime_error overview-graphql-rate-limited rateLimited true \
 assert_overview_runtime_error overview-graphql-unknown githubCli false \
   GH_TEST_GRAPHQL_ERROR=1 GH_TEST_GRAPHQL_ERROR_TYPE=UNKNOWN -- \
   pr overview 42 --repo riii111/dotfiles
+
 assert_overview_runtime_error overview-graphql-process-failure githubCli false \
   GH_OVERVIEW_GRAPHQL_FAILURE=1 -- pr overview 42 --repo riii111/dotfiles
 assert_overview_runtime_error overview-missing notFound false \
@@ -935,6 +984,7 @@ assert_overview_runtime_error overview-repository-not-found notFound false \
   GH_TEST_REPOSITORY_NOT_FOUND=1 -- pr overview 42 --repo riii111/dotfiles
 assert_overview_runtime_error overview-gh-failure githubCli false \
   GH_TEST_FAILURE=1 -- pr overview 42 --repo riii111/dotfiles
+
 assert_overview_runtime_error overview-invalid-json invalidResponse false \
   GH_TEST_INVALID_JSON=1 -- pr overview 42 --repo riii111/dotfiles
 assert_overview_runtime_error overview-missing-title invalidResponse false \
@@ -989,6 +1039,7 @@ grep -F 'gh-loupe pr comments: error: pr must be a positive number within GitHub
 calls_file="$tmpdir/comments.calls"
 run_comments comments-default "GH_TEST_CALLS_FILE=$calls_file" GH_PR_COMMENTS=success -- \
   pr comments 42 --repo riii111/dotfiles
+
 # shellcheck disable=SC2016
 assert_json '
   .data.comments == [
@@ -1023,12 +1074,14 @@ assert_json '
   (.data.comments | all(keys == ["author", "body", "createdAt", "detailsOmitted", "id", "updatedAt", "url"])) and
   ([.. | objects | keys[]] | any(. == "pull_request_review_id" or . == "diff_hunk" or . == "review" or . == "pullRequest") | not)
 ' "$tmpdir/comments-default.comments.stdout" >/dev/null
+
 test "$(cat "$calls_file")" = \
   'api --method GET --paginate --slurp repos/riii111/dotfiles/issues/42/comments?per_page=100'
 test "$(wc -l <"$tmpdir/comments-default.comments.stdout")" -eq 1
 
 run_comments comments-limit GH_PR_COMMENTS=success -- \
   pr comments 42 --repo riii111/dotfiles --limit 2
+
 assert_json '
   (.data | keys == ["comments","totalCount","truncated"]) and
   [.data.comments[].id] == ["IC_b","IC_z"] and
@@ -1040,6 +1093,7 @@ assert_json '
 
 run_comments comments-since GH_PR_COMMENTS=success -- \
   pr comments 42 --repo riii111/dotfiles --since 2026-01-01T01:00:00Z
+
 assert_json '
   (.data | keys == ["comments","totalCount","truncated"]) and
   [.data.comments[].id] == ["IC_a","IC_z"] and
@@ -1050,6 +1104,7 @@ assert_json '
 calls_file="$tmpdir/comments-filter.calls"
 run_comments comments-filter "GH_TEST_CALLS_FILE=$calls_file" GH_PR_COMMENTS=success -- \
   pr comments 42 --repo riii111/dotfiles --limit=1 --since=2026-01-01T01:30:00Z
+
 assert_json '
   [.data.comments[].id] == ["IC_z"] and
   .data.totalCount == 2 and
@@ -1060,6 +1115,7 @@ test "$(cat "$calls_file")" = \
 
 run_comments comments-include-details GH_PR_COMMENTS=success -- \
   pr comments 42 --repo riii111/dotfiles --include-details
+
 assert_json '
   (.data.comments | all(.detailsOmitted == false)) and
   (.data.comments | map(select(.id == "IC_z"))[0].body) == "comment\n<details data-source=\"bot\">\n<summary>証拠</summary>\n省略\n</details>\nreply" and
@@ -1102,6 +1158,7 @@ assert_argument_error threads-conflicting-repo \
 
 run_review_threads threads-default -- \
   pr review-threads 42 --repo riii111/dotfiles
+
 assert_json '
   .data.reviewThreads == [
     {
@@ -1140,6 +1197,7 @@ test "$(wc -l <"$tmpdir/threads-default.review_threads.stdout")" -eq 1
 
 run_review_threads threads-including-resolved -- \
   pr review-threads 42 --repo riii111/dotfiles --include-resolved
+
 assert_json '
   (.data.reviewThreads | map(.id)) == ["thread-later", "thread-same-b", "thread-resolved-summary", "thread-same-a"] and
   .data.reviewThreads[2].isResolved
@@ -1182,6 +1240,7 @@ assert_argument_error thread-conflicting-repo \
   pr review-thread https://github.com/riii111/dotfiles/pull/42 thread-detail --repo other/repo
 
 run_review_thread thread-default -- pr review-thread 42 thread-detail --repo riii111/dotfiles
+
 assert_json '
   .data.reviewThreads == [{
     "id": "thread-detail",
@@ -1232,6 +1291,7 @@ test "$(wc -l <"$tmpdir/thread-default.review_thread.stdout")" -eq 1
 
 run_review_thread thread-diff-hunk GH_TEST_GRAPHQL_PAYLOADS_FILE="$tmpdir/thread-diff.payloads" -- \
   pr review-thread 42 thread-detail --repo riii111/dotfiles --include-diff-hunk
+
 assert_json '
   [.data.reviewThreads[0].comments[].diffHunk] == ["@@ a", "@@ b", "@@ z"] and
   (.data.reviewThreads[0].comments | all(keys == ["author", "body", "createdAt", "diffHunk", "id", "replyToId", "state", "updatedAt", "url"]))
@@ -1241,6 +1301,7 @@ test "$(wc -l <"$tmpdir/thread-diff-hunk.review_thread.stdout")" -eq 1
 
 run_review_thread thread-details-default GH_TEST_THREAD_DETAILS=1 -- \
   pr review-thread 42 thread-detail --repo riii111/dotfiles
+
 assert_json '
   .data.reviewThreads[0].detailsOmitted == true and
   [.data.reviewThreads[0].comments[].body] == [
@@ -1252,6 +1313,7 @@ assert_json '
 
 run_review_thread thread-details-included GH_TEST_THREAD_DETAILS=1 -- \
   pr review-thread 42 thread-detail --repo riii111/dotfiles --include-details
+
 assert_json '
   .data.reviewThreads[0].detailsOmitted == false and
   (.data.reviewThreads[0] | keys == ["comments", "detailsOmitted", "diffSide", "id", "isOutdated", "isResolved", "line", "originalLine", "path", "startLine"]) and
@@ -1265,6 +1327,7 @@ test "$(wc -l <"$tmpdir/thread-details-included.review_thread.stdout")" -eq 1
 
 run_review_thread thread-multiple GH_TEST_THREAD_DETAILS=1 -- \
   pr review-thread 42 thread-a thread-b --repo riii111/dotfiles
+
 assert_json '
   [.data.reviewThreads[].id] == ["thread-a", "thread-b"] and
   [.data.reviewThreads[].detailsOmitted] == [true, false] and
@@ -1273,6 +1336,7 @@ assert_json '
 
 run_review_thread thread-multiple-options GH_TEST_THREAD_DETAILS=1 -- \
   pr review-thread 42 thread-a thread-b --repo riii111/dotfiles --include-details --include-diff-hunk
+
 assert_json '
   [.data.reviewThreads[].id] == ["thread-a", "thread-b"] and
   ([.data.reviewThreads[].detailsOmitted] == [false, false]) and
@@ -1293,10 +1357,12 @@ assert_argument_error_without_github thread-empty-id \
   pr review-thread 42 "" --repo riii111/dotfiles
 assert_argument_error_without_github thread-duplicate-id \
   pr review-thread 42 thread-a thread-a --repo riii111/dotfiles
+
 over_limit_ids=()
 for index in $(seq 1 21); do
   over_limit_ids+=("thread-$index")
 done
+
 assert_argument_error_without_github thread-over-limit \
   pr review-thread 42 "${over_limit_ids[@]}" --repo riii111/dotfiles
 assert_argument_error_without_github thread-query-passthrough \
@@ -1305,6 +1371,7 @@ assert_argument_error_without_github thread-query-passthrough \
 payloads_file="$tmpdir/thread-query.payloads"
 run_review_thread thread-query-shape GH_TEST_GRAPHQL_PAYLOADS_FILE="$payloads_file" -- \
   pr review-thread 42 thread-a thread-b --repo riii111/dotfiles
+
 # shellcheck disable=SC2016
 assert_json -s '
   length == 3 and

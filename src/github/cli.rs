@@ -63,6 +63,7 @@ where
         timeout_message,
         Some((max_bytes, max_lines)),
     )?;
+
     if !output.status.success() {
         return Err(runtime_cli_failure(output.status.code(), &output.stderr));
     }
@@ -258,12 +259,14 @@ fn collect_output(
 ) -> std::result::Result<ProcessOutput, ProcessError> {
     let stdout = collect_pipe(child.stdout.take().expect("stdout is piped"), stdout_limit);
     let stderr = collect_pipe(child.stderr.take().expect("stderr is piped"), None);
+
     if let Some(payload) = payload
         && let Err(error) = write_child_stdin(&mut child, payload)
     {
         terminate_and_reap(&mut child)?;
         return Err(ProcessError::Io(error));
     }
+
     let status = wait_until(&mut child, deadline);
     let stdout = stdout
         .join()
@@ -274,6 +277,7 @@ fn collect_output(
         .map_err(|_| ProcessError::ReaderPanicked)?
         .map_err(ProcessError::Io)?;
     let status = status?;
+
     Ok(ProcessOutput {
         status,
         stdout: stdout.bytes,
@@ -326,12 +330,14 @@ where
     let mut valid_utf8 = true;
     let mut utf8_pending = Vec::new();
     let mut buffer = [0_u8; 8192];
+
     loop {
         let read = pipe.read(&mut buffer)?;
         if read == 0 {
             break;
         }
         total_bytes = total_bytes.saturating_add(read as u64);
+
         let chunk_newlines = newline_count(&buffer[..read]);
         total_newlines = total_newlines.saturating_add(chunk_newlines);
         retained_newlines = retained_newlines.saturating_add(chunk_newlines);
@@ -349,9 +355,11 @@ where
             }
         }
     }
+
     if !utf8_pending.is_empty() {
         valid_utf8 = false;
     }
+
     Ok(PipeOutput {
         bytes: bytes.into_iter().collect(),
         total_bytes,
@@ -404,6 +412,7 @@ fn wait_until(
         if let Some(status) = child.try_wait().map_err(ProcessError::Io)? {
             return Ok(status);
         }
+
         let now = Instant::now();
         if now >= deadline {
             terminate_and_reap(child)?;
@@ -445,6 +454,7 @@ fn kill_process_group(child_id: u32) -> std::result::Result<(), ProcessError> {
     if result == 0 {
         return Ok(());
     }
+
     let error = io::Error::last_os_error();
     if error.raw_os_error() == Some(ESRCH) {
         Ok(())
@@ -574,6 +584,7 @@ mod tests {
             .spawn()
             .expect("spawn child");
         let pid = child.id().to_string();
+
         let result = collect_output(
             child,
             None,

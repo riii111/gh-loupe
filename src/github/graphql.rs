@@ -132,6 +132,7 @@ pub fn diagnostic_head(
     if head != expected {
         return Ok(head.to_owned());
     }
+
     let commit = latest_commit(pr)?;
     commit_oid(&commit)
 }
@@ -150,12 +151,14 @@ fn fetch_pull_request(
         .number
         .parse::<i32>()
         .map_err(|_| invalid_graphql_response())?;
+
     let data = query_with_deadline(
         query,
         &json!({"owner": owner, "name": name, "number": number}),
         deadline,
         timeout_message,
     )?;
+
     let pr = pagination::take_value_at(data, &["repository", "pullRequest"])?;
     if pr.is_null() {
         return Err(Exit::Runtime(RuntimeError::not_found(format!(
@@ -217,6 +220,7 @@ fn check_contexts(
                 "number": number,
                 "cursor": cursor_tracker.cursor(),
             });
+
             let wait_query = expected_head.map(|_| {
                 CHECK_CONTEXTS_QUERY.replace(
                     "pullRequest(number: $number) {",
@@ -231,12 +235,14 @@ fn check_contexts(
             )?;
             pagination::take_value_at(data, &["repository", "pullRequest"])?
         };
+
         if pull_request.is_null() {
             return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
         }
+
         let merge_state = if let Some(expected) = expected_head {
             let actual = pr_head_oid(&pull_request)?;
             let state = pagination::value_at(&pull_request, &["mergeStateStatus"])?
@@ -250,6 +256,7 @@ fn check_contexts(
         } else {
             None
         };
+
         let commit = latest_commit(pull_request)?;
         let current_oid = commit_oid(&commit)?;
         if head_oid
@@ -265,6 +272,7 @@ fn check_contexts(
             return Ok((current_oid, Vec::new(), merge_state));
         }
         head_oid = Some(current_oid.clone());
+
         let rollup = pagination::take_value_at(commit, &["statusCheckRollup"])?;
         if rollup.is_null() {
             if cursor_tracker.cursor().is_some() {
@@ -272,6 +280,7 @@ fn check_contexts(
             }
             return Ok((current_oid, contexts, merge_state));
         }
+
         let mut connection = pagination::take_value_at(rollup, &["contexts"])?;
         contexts.extend(pagination::take_nodes(&mut connection)?);
         if cursor_tracker.next(&connection)?.is_none() {
@@ -299,6 +308,7 @@ pub fn pull_request_overview(target: &Target, include_body: bool) -> Result<(Val
             "number": number,
             "cursor": cursor_tracker.cursor(),
         });
+
         let document = if include_body {
             OVERVIEW_QUERY_WITH_BODY
         } else {
@@ -312,6 +322,7 @@ pub fn pull_request_overview(target: &Target, include_body: bool) -> Result<(Val
                 target.repository, target.number
             ))));
         }
+
         let connection = current
             .as_object_mut()
             .and_then(|current| current.shift_remove("reviewThreads"))
@@ -324,6 +335,7 @@ pub fn pull_request_overview(target: &Target, include_body: bool) -> Result<(Val
                 .ok_or_else(invalid_graphql_response)?;
             unresolved += usize::from(!is_resolved);
         }
+
         if cursor_tracker.next(&connection)?.is_none() {
             validate_overview_fields(&current, include_body)?;
             break current;
@@ -445,6 +457,7 @@ fn validate_overview_fields(pull_request: &Value, include_body: bool) -> Result<
             return Err(invalid_graphql_response());
         }
     }
+
     if include_body {
         let body = pull_request
             .get("body")

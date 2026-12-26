@@ -19,6 +19,7 @@ pub fn execute(
             &format!("is:open author:{author}{draft_filter}"),
             100,
         )?;
+
         let items = result
             .get("pullRequests")
             .and_then(Value::as_array)
@@ -40,6 +41,7 @@ pub fn execute(
     } else {
         (numbers.to_vec(), Value::Null)
     };
+
     let mut results = Vec::new();
     let mut errors = Vec::new();
     progress(0, numbers.len());
@@ -50,6 +52,7 @@ pub fn execute(
             graphql::triage::WIDTH
         };
         let parallel_state = batch.len() > width && batch.len() <= 2 * width;
+
         let fetched = std::thread::scope(|scope| {
             let mut handles = Vec::new();
             for group in batch.chunks(width) {
@@ -64,12 +67,14 @@ pub fn execute(
                     graphql::triage::fetch_batch(repository, group, parallel_state)
                 }));
             }
+
             let mut rows = Vec::new();
             for h in handles {
                 rows.extend(h.join().expect("triage worker must not panic")?);
             }
             Ok::<_, Exit>(rows)
         })?;
+
         for (number, result) in batch.iter().zip(fetched) {
             match result.and_then(format_pr) {
                 Ok(pr) => results.push(pr),
@@ -83,6 +88,7 @@ pub fn execute(
         }
         progress(results.len() + errors.len(), numbers.len());
     }
+
     Ok(
         json!({"repository":repository,"pullRequests":results,"errors":errors,"search":search_metadata}),
     )

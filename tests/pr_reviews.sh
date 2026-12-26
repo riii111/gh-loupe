@@ -25,11 +25,13 @@ assert_runtime_error() {
   local kind="$2"
   shift 2
   local status
+
   if env PATH="$tmpdir/bin:$PATH" "$@" >"$tmpdir/$name.stdout" 2>"$tmpdir/$name.stderr"; then
     status=0
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$name.stdout"
   test "$(wc -l <"$tmpdir/$name.stderr")" -eq 1
@@ -45,6 +47,7 @@ assert_runtime_error() {
 
 run_reviews success GH_TEST_CALLS_FILE="$tmpdir/calls" "$GH_LOUPE_BIN" \
   pr reviews 42 --repo riii111/dotfiles
+
 # shellcheck disable=SC2016
 assert_json '
   .schemaVersion == 1 and
@@ -61,11 +64,13 @@ assert_json '
   (.data.reviews | all(keys == ["author","body","commitOid","detailsOmitted","id","state","submittedAt"])) and
   ([.. | objects | keys[]] | any(. == "comments" or . == "diffHunk" or . == "path") | not)
 ' "$tmpdir/success.stdout" >/dev/null
+
 test "$(cat "$tmpdir/calls")" = \
   'api --method GET --paginate --slurp repos/riii111/dotfiles/pulls/42/reviews?per_page=100'
 
 run_reviews limit "$GH_LOUPE_BIN" pr reviews \
   42 --repo riii111/dotfiles --limit 2
+
 assert_json '
   (.data | keys == ["reviews","totalCount","truncated"]) and
   [.data.reviews[].id] == ["review-null","review-null-a"] and
@@ -81,6 +86,7 @@ assert_json '.data.totalCount == 6 and .data.truncated == false and (.data.revie
 
 run_reviews include-details "$GH_LOUPE_BIN" pr reviews \
   42 --repo riii111/dotfiles --include-details
+
 # shellcheck disable=SC2016
 assert_json '
   ([.data.reviews[].detailsOmitted] | all(. == false)) and

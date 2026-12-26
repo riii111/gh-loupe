@@ -25,6 +25,7 @@ pub fn execute(
         .into_iter()
         .map(|comment| project(&comment, include_details || defer_details))
         .collect::<Result<Vec<_>>>()?;
+
     if let Some(since) = since {
         comments.retain(|comment| string_value(comment, "updatedAt") > since);
     }
@@ -33,11 +34,13 @@ pub fn execute(
             .cmp(string_value(right, "createdAt"))
             .then_with(|| string_value(left, "id").cmp(string_value(right, "id")))
     });
+
     let total_count = comments.len();
     if let Some(limit) = limit {
         let start = total_count.saturating_sub(limit);
         comments.drain(..start);
     }
+
     if defer_details {
         for comment in &mut comments {
             let (body, omitted) = markdown::omit_details(string_value(comment, "body"));
@@ -47,6 +50,7 @@ pub fn execute(
             }
         }
     }
+
     Ok(CommentList {
         truncated: comments.len() < total_count,
         comments,

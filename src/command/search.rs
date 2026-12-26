@@ -56,6 +56,7 @@ where
             }
             Ok(false)
         })?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(query) = positionals.next() else {
         return Err(argument_error(
@@ -71,6 +72,7 @@ where
         ));
     }
     super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     let action = match kind {
         ActionKind::Issues => Action::Issues { limit },
         ActionKind::PullRequests => Action::PullRequests { limit },
@@ -107,6 +109,7 @@ pub(super) fn execute(
             usecase::search::pull_requests(&repository, query, limit)?
         }
     };
+
     Ok(output::success(data))
 }
 

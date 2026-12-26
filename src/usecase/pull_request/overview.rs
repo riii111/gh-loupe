@@ -25,10 +25,12 @@ pub fn execute(target: &Target, include_body: bool, include_details: bool) -> Re
             all.join().expect("all checks worker must not panic"),
         )
     });
+
     let (mut pull_request, unresolved) = graphql_result?;
     if include_body {
         project_body(&mut pull_request, include_details)?;
     }
+
     let required = summarize_required_checks(&required_result?)?;
     let all = summarize_all_checks(&all_result?)?;
     let mut checks = Map::new();
@@ -121,6 +123,7 @@ fn summarize_buckets(checks: &Value, kind: &str) -> Result<Value> {
             CheckBucket::Fail | CheckBucket::Cancel => failed += 1,
         }
     }
+
     let mut result = Map::new();
     result.insert("total".to_owned(), Value::from(checks.len()));
     result.insert("passed".to_owned(), Value::from(passed));

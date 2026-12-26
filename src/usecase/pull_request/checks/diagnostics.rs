@@ -44,6 +44,7 @@ pub(super) fn collect_diagnostics(
         .ok();
     }
     ensure_before_deadline(deadline, timeout_message)?;
+
     let context = DiagnosticContext {
         target,
         include_failed_logs: options.include_failed_logs,
@@ -63,6 +64,7 @@ pub(super) fn collect_diagnostics(
                 })
         })
         .collect::<Vec<_>>();
+
     if diagnostic_worker_count(diagnostic_jobs.len()) == 0 {
         for index in failed {
             ensure_before_deadline(deadline, timeout_message)?;
@@ -78,6 +80,7 @@ pub(super) fn collect_diagnostics(
                 apply_diagnostic_result(&mut checks[index], result, options.include_failed_logs);
             }
         }
+
         let results = collect_diagnostics_parallel(&context, &diagnostic_jobs);
         for (index, result) in results {
             let result = result?;
@@ -129,6 +132,7 @@ fn collect_one_diagnostic(
         )?)?,
         None => Vec::new(),
     };
+
     let log = if context.include_failed_logs {
         Some(if check_run_id.is_some() {
             collect_actions_log(
@@ -147,6 +151,7 @@ fn collect_one_diagnostic(
     } else {
         None
     };
+
     Ok(DiagnosticResult { annotations, log })
 }
 
@@ -196,6 +201,7 @@ fn collect_diagnostics_parallel(
             });
         }
     });
+
     let mut results = {
         let mut shared_results = results.lock().expect("lock diagnostic results");
         std::mem::take(&mut *shared_results)
@@ -252,6 +258,7 @@ mod tests {
         let stop = AtomicBool::new(false);
 
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), Some(0));
+
         stop.store(true, Ordering::Release);
         assert_eq!(claim_next_diagnostic_job(&next_job, &stop, 2), None);
     }

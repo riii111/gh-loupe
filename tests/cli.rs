@@ -31,6 +31,7 @@ fn closed_stdout_does_not_panic_for_help_or_normal_output() {
             .expect("system clock is after the Unix epoch")
             .as_nanos()
     ));
+
     let bin = temporary_root.join("bin");
     fs::create_dir_all(&bin).expect("create CLI fixture directory");
     let fixture = bin.join("gh");
@@ -54,12 +55,14 @@ fn closed_stdout_does_not_panic_for_help_or_normal_output() {
         let (reader, writer) = UnixStream::pair().expect("create stdout socket pair");
         drop(reader);
         let writer: OwnedFd = writer.into();
+
         let output = Command::new(env!("CARGO_BIN_EXE_gh-loupe"))
             .args(arguments)
             .env("PATH", &path)
             .stdout(Stdio::from(writer))
             .output()
             .expect("run CLI with closed stdout");
+
         assert!(
             output.status.success(),
             "CLI failed with closed stdout\nstderr:\n{}",
