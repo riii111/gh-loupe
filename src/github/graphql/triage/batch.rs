@@ -36,6 +36,7 @@ pub fn fetch_batch(
         Fields::Full
     };
     let requests = targets.iter().map(|t| (t, fields)).collect::<Vec<_>>();
+
     let (pages, observed) = if parallel_state {
         std::thread::scope(|scope| {
             let states = scope.spawn(|| {
@@ -50,6 +51,7 @@ pub fn fetch_batch(
             });
             let details = read(&requests, deadline);
             let (states, when) = states.join().expect("state worker must not panic");
+
             let pages = details?
                 .into_iter()
                 .zip(states?)
@@ -65,6 +67,7 @@ pub fn fetch_batch(
     } else {
         (read(&requests, deadline)?, Instant::now())
     };
+
     let mut results = Vec::new();
     let mut checks = Vec::new();
     let mut retry = false;
@@ -85,12 +88,14 @@ pub fn fetch_batch(
         }
         results.push(result);
     }
+
     if checks.is_empty() {
         return Ok(results);
     }
     if retry {
         std::thread::sleep(Duration::from_millis(300).saturating_sub(observed.elapsed()));
     }
+
     let latest = read(&checks, deadline)?;
     for ((result, (_, fields)), row) in results
         .iter_mut()
@@ -137,6 +142,7 @@ fn query_rows(requests: &[(&Target, Fields)], deadline: Instant) -> Result<Vec<R
     let mut vars = json!({"owner":owner,"name":name});
     let mut args = String::from("$owner:String!,$name:String!");
     let mut fields = String::new();
+
     for (i, (target, selection)) in requests.iter().enumerate() {
         write!(args, ",$n{i}:Int!").expect("write to string");
         vars[format!("n{i}")] = Value::from(target.number.parse::<i32>().map_err(|_| invalid())?);
@@ -155,10 +161,12 @@ fn query_rows(requests: &[(&Target, Fields)], deadline: Instant) -> Result<Vec<R
         }
         fields.push('}');
     }
+
     let doc = format!("query({args}){{repository(owner:$owner,name:$name){{{fields}}}}}");
     let data = query_with_deadline(&doc, &vars, deadline, "triage timed out")?;
     let mut repo = pagination::take_value_at(data, &["repository"])?;
     let object = repo.as_object_mut().ok_or_else(invalid)?;
+
     Ok(requests
         .iter()
         .enumerate()

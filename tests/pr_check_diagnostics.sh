@@ -31,11 +31,13 @@ run_diagnostics() {
 }
 
 run_diagnostics startup --failed-only --failed-diagnostics >"$tmpdir/startup.json"
+
 assert_json '.data.summary.failed == 1 and .data.summary.pending == 0 and
   [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.json" >/dev/null
 
 run_diagnostics startup --wait --wait-timeout 10 --head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   >"$tmpdir/startup.out" 2>"$tmpdir/startup.err" || status=$?
+
 test "$status" -eq 3
 test ! -s "$tmpdir/startup.out"
 assert_json '.data.status == "failed" and [.data.checks[].bucket] == ["fail"]' "$tmpdir/startup.err" >/dev/null
@@ -43,6 +45,7 @@ status=0
 
 GH_DIAGNOSTICS_CALLS="$tmpdir/calls" run_diagnostics normal --failed-diagnostics \
   >"$tmpdir/diagnostics.json" 2>"$tmpdir/diagnostics.stderr"
+
 grep -Fx 'gh-loupe: collecting diagnostics for 2 failed checks' "$tmpdir/diagnostics.stderr" >/dev/null
 assert_json '
   [.data.checks[].name] == ["actions-failure", "external-cancel", "pass"] and
@@ -56,6 +59,7 @@ assert_json '
   (.data.checks[2] | has("annotations") | not) and
   ([.data.checks[] | has("log")] | all(. == false))
 ' "$tmpdir/diagnostics.json" >/dev/null
+
 grep -F -- 'check-runs/100/annotations?per_page=100' "$tmpdir/calls" >/dev/null
 if grep -F -- '/actions/jobs/' "$tmpdir/calls"; then
   exit 1
@@ -63,6 +67,7 @@ fi
 
 run_diagnostics normal --failed-only --failed-diagnostics --quiet \
   >"$tmpdir/failed-only.json" 2>"$tmpdir/failed-only.stderr"
+
 test ! -s "$tmpdir/failed-only.stderr"
 assert_json '
   .data.summary == {"total":3,"passed":1,"pending":0,"failed":2} and
@@ -73,6 +78,7 @@ assert_json '
 
 run_diagnostics normal --failed-only --include-failed-logs --quiet \
   >"$tmpdir/failed-only-logs.json"
+
 assert_json '
   .data.summary.failed == 2 and
   (.data.checks | length) == 2 and
@@ -82,6 +88,7 @@ assert_json '
 
 GH_DIAGNOSTICS_CALLS="$tmpdir/collision-calls" run_diagnostics status-collision \
   --failed-diagnostics --quiet >"$tmpdir/status-collision.json"
+
 assert_json '
   (.data.checks | length) == 2 and
   ([.data.checks[] | select(.workflow == null)][0].annotations == []) and
@@ -91,6 +98,7 @@ test "$(grep -c 'check-runs/102/annotations' "$tmpdir/collision-calls")" -eq 1
 
 run_diagnostics status-duplicate --failed-diagnostics --quiet \
   >"$tmpdir/status-duplicate.json"
+
 assert_json '
   (.data.checks | length) == 2 and
   (.data.checks | all(.name == "duplicate-status" and .annotations == [] and
@@ -99,6 +107,7 @@ assert_json '
 
 GH_DIAGNOSTICS_CALLS="$tmpdir/check-run-collision-calls" run_diagnostics check-run-collision \
   --include-failed-logs --quiet >"$tmpdir/check-run-collision.json"
+
 assert_json '
   [.data.checks[] | [.name, .annotations[0].path]] ==
     [["build", null], ["duplicate", "first.rs"], ["duplicate", "second.rs"], ["legacy", null]] and
@@ -120,6 +129,7 @@ for failures in 0 1 2 10; do
   if [ "$failures" -eq 10 ]; then
     mode=parallel-timing
   fi
+
   GH_DIAGNOSTICS_FAILURES="$failures" \
     GH_DIAGNOSTICS_DELAY_SECONDS=0.04 \
     GH_DIAGNOSTICS_ACTIVE_FILE="$active_file" \
@@ -130,6 +140,7 @@ for failures in 0 1 2 10; do
     GH_DIAGNOSTICS_CALLS="$calls_file" \
     run_diagnostics "$mode" --failed-diagnostics --quiet \
     >"$tmpdir/parallel-$failures.json"
+
   test "$(wc -l <"$calls_file" | tr -d ' ')" -eq "$((failures + 1))"
   if [ "$failures" -eq 0 ]; then
     test ! -e "$max_file"
@@ -145,6 +156,7 @@ for failures in 0 1 2 10; do
       '.data.checks | length == $failures and all(.annotations == [])' \
       "$tmpdir/parallel-$failures.json" >/dev/null
   fi
+
   if [ "$failures" -eq 10 ]; then
     expected_rounds=$(( (failures + 3) / 4 ))
     test "$(cat "$max_round_file")" -eq "$expected_rounds"
@@ -167,6 +179,7 @@ if GH_DIAGNOSTICS_FAILURES=2 \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/staggered.stdout"
 assert_json '.error.kind == "githubCli" and .error.message == "simulated staggered failure 2"' \
@@ -186,6 +199,7 @@ if GH_DIAGNOSTICS_FAILURES=6 \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/parallel-error.stdout"
 assert_json '
@@ -210,6 +224,7 @@ if GH_DIAGNOSTICS_FAILURES=4 \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/parallel-rate-limit.stdout"
 assert_json '
@@ -222,12 +237,14 @@ test "$(cat "$tmpdir/parallel-rate-limit-max")" -eq 4
 
 run_diagnostics pending-metadata --failed-diagnostics --quiet \
   >"$tmpdir/pending-metadata.json"
+
 assert_json '
   .data.checks == [{"name":"pending","state":"IN_PROGRESS","bucket":"pending","link":null,"workflow":null,"startedAt":"2026-08-11T11:00:00Z","completedAt":null}]
 ' "$tmpdir/pending-metadata.json" >/dev/null
 
 run_diagnostics normal --include-failed-logs --quiet \
   >"$tmpdir/logs.json" 2>"$tmpdir/logs.stderr"
+
 test ! -s "$tmpdir/logs.stderr"
 assert_json '
   (.data.checks[0].annotations | length) == 3 and
@@ -241,6 +258,7 @@ assert_json '
 ' "$tmpdir/logs.json" >/dev/null
 
 run_diagnostics large-log --include-failed-logs --quiet >"$tmpdir/large-log.json"
+
 assert_json '
   .data.checks[0].log.omittedLines == 10000 and
   .data.checks[0].log.omittedBytes == 2044475 and
@@ -249,6 +267,7 @@ assert_json '
 ' "$tmpdir/large-log.json" >/dev/null
 
 run_diagnostics many-short-lines --include-failed-logs --quiet >"$tmpdir/short-lines.json"
+
 assert_json '
   .data.checks[0].log |
   .truncated == true and .omittedLines == 1 and .omittedBytes == 9 and
@@ -256,6 +275,7 @@ assert_json '
 ' "$tmpdir/short-lines.json" >/dev/null
 
 run_diagnostics utf8-boundary --include-failed-logs --quiet >"$tmpdir/utf8-boundary.json"
+
 assert_json '
   .data.checks[0].log.truncated == true and
   .data.checks[0].log.omittedLines == 0 and
@@ -266,12 +286,14 @@ assert_json '
 
 GH_DIAGNOSTICS_REPOSITORY=Owner/Repo run_diagnostics normal \
   --include-failed-logs --quiet >"$tmpdir/mixed-case.json"
+
 assert_json '
   (.data.checks[0].annotations | length) == 3 and
   .data.checks[0].log != null
 ' "$tmpdir/mixed-case.json" >/dev/null
 
 run_diagnostics cancelled-actions --include-failed-logs --quiet >"$tmpdir/cancelled-actions.json"
+
 assert_json '
   .data.checks[0] | .name == "actions-failure" and .bucket == "cancel" and
   (.annotations | length) == 3 and (.log.text | endswith("tail\n"))
@@ -279,6 +301,7 @@ assert_json '
 
 run_diagnostics required-filter --required --failed-diagnostics --quiet \
   >"$tmpdir/required-filter.json"
+
 assert_json '
   (.data.checks | length) == 1 and
   .data.checks[0].name == "required-failure" and
@@ -287,6 +310,7 @@ assert_json '
 
 run_diagnostics required-filter --required --failed-only --failed-diagnostics --quiet \
   >"$tmpdir/required-failed-only.json"
+
 assert_json '
   .data.summary == {"total":1,"passed":0,"pending":0,"failed":1} and
   (.data.checks | length) == 1 and
@@ -294,6 +318,7 @@ assert_json '
 ' "$tmpdir/required-failed-only.json" >/dev/null
 
 run_diagnostics required-filter --failed-only --failed-diagnostics --quiet >"$tmpdir/all-failures.json"
+
 assert_json '
   .data.summary == {"total":2,"passed":0,"pending":0,"failed":2} and
   [.data.checks[].name] == ["optional-failure", "required-failure"]
@@ -306,6 +331,7 @@ for mode in graphql-error partial-rate-limit missing-pr; do
     partial-rate-limit) expected_kind=rateLimited; retryable=true ;;
     missing-pr) expected_kind=notFound ;;
   esac
+
   if run_diagnostics "$mode" --failed-diagnostics --failed-only --quiet \
     >"$tmpdir/$mode.stdout" 2>"$tmpdir/$mode.stderr"; then
     cat "$tmpdir/$mode.stdout" >&2
@@ -313,6 +339,7 @@ for mode in graphql-error partial-rate-limit missing-pr; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   test "$(wc -l <"$tmpdir/$mode.stderr" | tr -d ' ')" -eq 1
@@ -328,6 +355,7 @@ if run_diagnostics non-utf8 --include-failed-logs --quiet \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/non-utf8.stdout"
 test "$(wc -l <"$tmpdir/non-utf8.stderr" | tr -d ' ')" -eq 1
@@ -352,6 +380,7 @@ if run_diagnostics job-id-mismatch --include-failed-logs --quiet \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/job-id-mismatch.stdout"
 tail -n 1 "$tmpdir/job-id-mismatch.stderr" | assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' >/dev/null
@@ -368,6 +397,7 @@ assert_json '(.data.checks | length) == 1 and
 
 run_diagnostics no-failures --failed-only --failed-diagnostics --quiet \
   >"$tmpdir/no-failures-failed-only.json" 2>"$tmpdir/no-failures-failed-only.stderr"
+
 test ! -s "$tmpdir/no-failures-failed-only.stderr"
 assert_json '
   .data.summary == {"total":1,"passed":1,"pending":0,"failed":0} and
@@ -379,6 +409,7 @@ assert_json '.data == {"summary":{"total":0,"passed":0,"pending":0,"failed":0},"
   "$tmpdir/no-rollup.json" >/dev/null
 
 run_diagnostics two-pages --failed-only --failed-diagnostics --quiet >"$tmpdir/two-pages.json"
+
 assert_json '
   .data.summary == {"total":2,"passed":1,"pending":0,"failed":1} and
   [.data.checks[].name] == ["required-failure"]
@@ -392,6 +423,7 @@ for mode in pagination-repeat pagination-cycle pagination-missing pagination-emp
     *) expected_calls=1 ;;
   esac
   calls_file="$tmpdir/$mode-calls"
+
   if GH_DIAGNOSTICS_CALLS="$calls_file" run_diagnostics "$mode" \
     --failed-diagnostics --quiet \
     >"$tmpdir/$mode.stdout" 2>"$tmpdir/$mode.stderr"; then
@@ -399,6 +431,7 @@ for mode in pagination-repeat pagination-cycle pagination-missing pagination-emp
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   test "$(wc -l <"$tmpdir/$mode.stderr" | tr -d ' ')" -eq 1
@@ -414,6 +447,7 @@ for mode in annotation-failure metadata-failure log-failure; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   tail -n 1 "$tmpdir/$mode.stderr" | assert_json '.schemaVersion == 1 and .error.kind == "githubCli"' >/dev/null
@@ -427,6 +461,7 @@ if run_diagnostics annotation-malformed --failed-diagnostics --quiet \
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/annotation-malformed.stdout"
 assert_json '
@@ -441,6 +476,7 @@ for mode in graphql-missing-completed graphql-wrong-completed; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   tail -n 1 "$tmpdir/$mode.stderr" | assert_json '.schemaVersion == 1 and .error.kind == "invalidResponse"' >/dev/null
@@ -452,6 +488,7 @@ if GH_DIAGNOSTICS_PID_FILE="$tmpdir/pid" run_diagnostics timeout --include-faile
 else
   status=$?
 fi
+
 test "$status" -eq 1
 test ! -s "$tmpdir/timeout.stdout"
 tail -n 1 "$tmpdir/timeout.stderr" | assert_json '
@@ -461,6 +498,7 @@ tail -n 1 "$tmpdir/timeout.stderr" | assert_json '
   .error.retryAfterSeconds == null
 ' >/dev/null
 test "$(grep -c '"schemaVersion":1,"error"' "$tmpdir/timeout.stderr")" -eq 1
+
 if kill -0 "$(cat "$tmpdir/pid")" 2>/dev/null; then
   exit 1
 fi
@@ -472,6 +510,7 @@ for mode in slow-check-list cumulative-timeout; do
     seconds=3
   fi
   calls_file="$tmpdir/$mode-calls"
+
   if GH_DIAGNOSTICS_CALLS="$calls_file" run_diagnostics "$mode" \
     --required --failed-diagnostics --timeout "$seconds" --quiet \
     >"$tmpdir/$mode.stdout" 2>"$tmpdir/$mode.stderr"; then
@@ -480,10 +519,12 @@ for mode in slow-check-list cumulative-timeout; do
   else
     status=$?
   fi
+
   test "$status" -eq 1
   test ! -s "$tmpdir/$mode.stdout"
   assert_json '.schemaVersion == 1 and .error.kind == "timeout" and .error.retryable' \
     "$tmpdir/$mode.stderr" >/dev/null
+
   if [ "$mode" = cumulative-timeout ]; then
     grep -F -- '/annotations' "$calls_file" >/dev/null
   elif grep -F -- '/annotations' "$calls_file"; then
@@ -497,6 +538,7 @@ if run_diagnostics normal --failed-diagnostics --timeout 18446744073709551615 \
 else
   status=$?
 fi
+
 test "$status" -eq 2
 test ! -s "$tmpdir/unrepresentable-timeout.stdout"
 grep -F 'argument --timeout: value cannot be represented as a diagnostic deadline' \
@@ -512,6 +554,7 @@ for args in '--timeout 0' '--timeout nope' '--timeout' '--time 1' '--failed' '--
   else
     status=$?
   fi
+
   test "$status" -eq 2
   test ! -s "$tmpdir/argument.stdout"
 done

@@ -22,6 +22,7 @@ pub(super) fn resolve_target(
                 resource_name(resource)
             )));
         }
+
         if repo
             .as_ref()
             .is_some_and(|repo| !repo.eq_ignore_ascii_case(url_repo))
@@ -31,6 +32,7 @@ pub(super) fn resolve_target(
                 "--repo conflicts with the {resource_name} URL"
             )));
         }
+
         if let Some(number) = validate_number(number) {
             return Ok(Target {
                 repository: url_repo.to_owned(),
@@ -79,6 +81,7 @@ pub(super) fn parse_url(target: &str, resource: Resource) -> Option<(&str, &str)
     let name = segments.next()?;
     let kind = segments.next()?;
     let number = segments.next()?;
+
     if segments.next().is_some()
         || kind
             != match resource {
@@ -88,6 +91,7 @@ pub(super) fn parse_url(target: &str, resource: Resource) -> Option<(&str, &str)
     {
         return None;
     }
+
     let repo_length = owner.len() + 1 + name.len();
     Some((&path[..repo_length], number))
 }

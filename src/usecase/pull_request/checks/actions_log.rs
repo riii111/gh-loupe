@@ -24,6 +24,7 @@ pub(super) fn collect_actions_log(
     let Some(job_id) = link.and_then(|link| actions_job_id(target, link)) else {
         return Ok(Value::Null);
     };
+
     let job = github::checks::job(target, job_id, deadline, timeout_message)?;
     let job = job
         .as_object()
@@ -34,6 +35,7 @@ pub(super) fn collect_actions_log(
             "GitHub returned a mismatched Actions job identifier",
         ));
     }
+
     let check_run_url = required_string(job, "check_run_url", "Actions job check run URL")?;
     let job_head_oid = required_string(job, "head_sha", "Actions job head SHA")?;
     let job_check_run_id = actions_check_run_id(target, check_run_url);
@@ -64,6 +66,7 @@ fn actions_job_id(target: &Target, link: &str) -> Option<u64> {
     {
         return None;
     }
+
     let run_id = segments.next()?;
     if segments.next()? != "job" {
         return None;
@@ -121,6 +124,7 @@ fn truncate_log(log: github::checks::BoundedBytes) -> Result<Value> {
             "GitHub returned a non-UTF-8 job log",
         ));
     }
+
     let byte_start = bytes.len().saturating_sub(LOG_BYTE_LIMIT);
     let mut start = byte_start;
     let mut text = std::str::from_utf8(&bytes[start..]);
@@ -136,6 +140,7 @@ fn truncate_log(log: github::checks::BoundedBytes) -> Result<Value> {
         start += 1;
         text = std::str::from_utf8(&bytes[start..]);
     }
+
     let text = text.expect("valid UTF-8 log after boundary adjustment");
     let omitted_bytes = total_bytes.saturating_sub(bytes.len() as u64) + start as u64;
     let omitted_lines = total_newlines.saturating_sub(newline_count(&bytes[start..]));

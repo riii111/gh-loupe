@@ -24,6 +24,7 @@ pub fn execute(target: &Target, include_details: bool, limit: Option<usize>) -> 
         compare_submitted_at(left.submitted_at.as_deref(), right.submitted_at.as_deref())
             .then_with(|| left.id.cmp(&right.id))
     });
+
     let total_count = reviews.len();
     if let Some(limit) = limit {
         let start = total_count.saturating_sub(limit);
@@ -52,6 +53,7 @@ fn project(review: Value, include_details: bool) -> Result<Review> {
         "state".to_owned(),
         Value::String(string_field(&review, "state")?.to_owned()),
     );
+
     let body = string_field(&review, "body")?;
     let (body, details_omitted) = if include_details {
         (body.to_owned(), false)

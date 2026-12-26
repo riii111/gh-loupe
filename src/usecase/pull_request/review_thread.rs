@@ -36,6 +36,7 @@ fn project_review_thread_detail(
         }
         result.insert(field.to_owned(), value.clone());
     }
+
     for field in ["path", "line", "originalLine", "startLine", "diffSide"] {
         result.insert(field.to_owned(), nullable_location(&detail, field)?);
     }
@@ -43,6 +44,7 @@ fn project_review_thread_detail(
     let comments = required_field(&detail, "comments")?
         .as_array()
         .ok_or_else(|| Exit::invalid_response("GitHub comments must be an array"))?;
+
     let projected_comments = comments
         .iter()
         .map(|comment| project_comment(comment, include_diff_hunk, include_details))
@@ -57,6 +59,7 @@ fn project_review_thread_detail(
             .cmp(string_value(right, "createdAt"))
             .then_with(|| string_value(left, "id").cmp(string_value(right, "id")))
     });
+
     result.insert("comments".to_owned(), Value::Array(comments));
     result.insert("detailsOmitted".to_owned(), Value::Bool(details_omitted));
     Ok(Value::Object(result))
@@ -79,6 +82,7 @@ fn project_comment(
             result.insert(field.to_owned(), Value::String(value.to_owned()));
         }
     }
+
     let author = required_field(comment, "author")?;
     let author = match author {
         Value::Null => Value::Null,

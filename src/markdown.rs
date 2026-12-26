@@ -38,6 +38,7 @@ pub fn omit_details(body: &str) -> (String, bool) {
                 })
         })
         .collect::<Vec<_>>();
+
     if blocks.is_empty() {
         return (body.to_owned(), false);
     }
@@ -53,6 +54,7 @@ pub fn omit_details(body: &str) -> (String, bool) {
             }
             result.push_str(&body[summary_start..summary_end]);
         }
+
         let next_starts_whitespace = body[block.end..]
             .chars()
             .next()
@@ -67,6 +69,7 @@ pub fn omit_details(body: &str) -> (String, bool) {
         }
         cursor = block.end;
     }
+
     result.push_str(&body[cursor..]);
     (result, true)
 }
@@ -96,6 +99,7 @@ fn complete_details_blocks(tags: &[Tag]) -> Vec<DetailsBlock> {
             TagKind::SummaryOpen | TagKind::SummaryClose => {}
         }
     }
+
     blocks.sort_unstable_by_key(|block| block.start);
     blocks
 }
@@ -128,6 +132,7 @@ fn tags(body: &str, protected: &[bool]) -> Vec<Tag> {
     let bytes = body.as_bytes();
     let mut result = Vec::new();
     let mut cursor = 0;
+
     while cursor < bytes.len() {
         if bytes[cursor] == b'<'
             && !protected[cursor]
@@ -169,6 +174,7 @@ fn parse_tag(bytes: &[u8], start: usize) -> Option<Tag> {
             expanded: false,
         });
     }
+
     if bytes.get(cursor) == Some(&b'/') {
         return None;
     }
@@ -221,6 +227,7 @@ fn has_open_attribute(bytes: &[u8], start: usize, end: usize) -> bool {
         while cursor < end && is_attribute_whitespace(bytes[cursor]) {
             cursor += 1;
         }
+
         if bytes.get(cursor) != Some(&b'=') {
             continue;
         }
@@ -411,6 +418,7 @@ mod tests {
                 true
             )
         );
+
         assert_eq!(
             omit_details(
                 "\\<details>literal\\</details>\n<details><summary>valid</summary>hidden</details>"
@@ -439,6 +447,7 @@ mod tests {
                 true
             )
         );
+
         assert_eq!(
             omit_details("\\<!--\n<details><summary>valid</summary>hidden</details>\n-->"),
             ("\\<!--\nvalid\n-->".to_owned(), true)
@@ -451,6 +460,7 @@ mod tests {
             omit_details("10. item\n    <details><summary>valid</summary>hidden</details>"),
             ("10. item\n    valid".to_owned(), true)
         );
+
         assert_eq!(
             omit_details(
                 "10. ```markdown\n    literal\n    ```\n<details><summary>valid</summary>hidden</details>"
@@ -468,12 +478,14 @@ mod tests {
             omit_details("- item\n      <details><summary>valid</summary>hidden</details>"),
             ("- item\n      valid".to_owned(), true)
         );
+
         let body = r"\`
 <details>
 <summary>valid</summary>
 hidden
 </details>
 \`";
+
         assert_eq!(
             omit_details(body),
             (

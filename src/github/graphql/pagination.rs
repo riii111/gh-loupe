@@ -25,6 +25,7 @@ impl CursorTracker {
         if !has_next {
             return Ok(None);
         }
+
         let cursor = value_at(page_info, &["endCursor"])?
             .as_str()
             .filter(|cursor| !cursor.is_empty())
@@ -87,6 +88,7 @@ where
             .ok_or_else(|| Exit::invalid_response("GitHub comments must be an object"))?
             .insert("pageInfo".to_owned(), take_value_at(page, &["pageInfo"])?);
     }
+
     Ok(())
 }
 

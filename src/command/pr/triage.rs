@@ -15,6 +15,7 @@ where
     let mut author = None;
     let mut exclude_drafts = false;
     let mut compact = false;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         usize::MAX,
@@ -29,6 +30,7 @@ where
                 compact = true;
                 return Ok(true);
             }
+
             let value = if option == "--author" {
                 Some(
                     values
@@ -54,6 +56,7 @@ where
         },
     )?;
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     let numbers = parsed
         .positionals
         .iter()
@@ -65,6 +68,7 @@ where
             })
         })
         .collect::<Result<Vec<_>>>()?;
+
     if author.is_some() != numbers.is_empty() {
         return Err(argument_error(
             "provide either --author or one or more PR numbers",
@@ -83,6 +87,7 @@ where
     {
         return Err(argument_error("author must be @me or a GitHub login"));
     }
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Triage {
             numbers,
@@ -105,6 +110,7 @@ pub(super) fn execute(
     let repository = super::super::target::resolve_repo(repo, argument_error)?;
     let mut data = std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
+
         if io::stderr().is_terminal() {
             scope.spawn(move || report_progress(&receiver));
         }
@@ -118,6 +124,7 @@ pub(super) fn execute(
             },
         )
     })?;
+
     if compact {
         compact_results(&mut data, &repository);
     }
@@ -145,6 +152,7 @@ fn compact_results(data: &mut Value, repository: &str) {
         .as_array_mut()
         .expect("triage returns a PR array");
     let has_success = !prs.is_empty();
+
     for pr in prs {
         let fields = pr.as_object_mut().expect("validated PR");
         for key in ["autoMergeRequest", "mergeQueueEntry", "reviewDecision"] {
@@ -158,6 +166,7 @@ fn compact_results(data: &mut Value, repository: &str) {
         if fields["url"] == format!("https://github.com/{repository}/pull/{}", fields["number"]) {
             fields.shift_remove("url");
         }
+
         let checks = fields["checks"]
             .as_object_mut()
             .expect("triage checks object");
@@ -169,6 +178,7 @@ fn compact_results(data: &mut Value, repository: &str) {
             .expect("required checks object")
             .shift_remove("completeness");
     }
+
     if has_success {
         data["checks"]["required"]["completeness"] = Value::from("unconfirmed");
     }

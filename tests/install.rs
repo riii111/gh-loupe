@@ -38,6 +38,7 @@ fn installs_binary_and_replaces_the_bundled_skill() {
     let temporary_root = temporary.0.join("temporary files");
     let previous_binary = binary_root.join("bin/gh-loupe");
     let previous_skill = skill_root.join("gh-loupe");
+
     fs::create_dir_all(previous_binary.parent().expect("binary parent"))
         .expect("create previous binary directory");
     fs::create_dir_all(&previous_skill).expect("create previous Skill");
@@ -57,6 +58,7 @@ fn installs_binary_and_replaces_the_bundled_skill() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+
     let stdout = String::from_utf8(output.stdout).expect("installer stdout is UTF-8");
     let installed_binary = binary_root.join("bin/gh-loupe");
     let displayed_binary = fs::canonicalize(&binary_root)
@@ -72,6 +74,7 @@ fn installs_binary_and_replaces_the_bundled_skill() {
     assert!(stdout.contains(&format!("Skill destination: {}", displayed_skill.display())));
     assert!(!previous_skill.join("obsolete.md").exists());
     assert_directories_equal(&repository.join("skills/gh-loupe"), &previous_skill);
+
     let mut leftovers = directory_entries(&temporary_root);
     if cfg!(target_os = "macos") && temporary_root.join("xcrun_db").is_file() {
         leftovers.retain(|entry| entry != Path::new("xcrun_db"));
@@ -99,6 +102,7 @@ fn overlapping_skill_and_repository_preserve_the_checkout_before_build() {
     let repository = parent.join("gh-loupe");
     let source = Path::new(env!("CARGO_MANIFEST_DIR"));
     fs::create_dir_all(repository.join("skills/gh-loupe")).unwrap();
+
     for file in [
         "install.sh",
         "Cargo.toml",
@@ -225,10 +229,12 @@ fn case_variants_collide_only_on_case_insensitive_filesystems() {
     } else {
         let cargo = root.join("cargo");
         write_executable(&cargo, "#!/bin/sh\nexit 42\n");
+
         let output = installer(repository.join("install.sh"), &binary, &skill)
             .env("CARGO", cargo)
             .output()
             .unwrap();
+
         assert_eq!(output.status.code(), Some(42), "{output:?}");
     }
 }
@@ -246,12 +252,14 @@ fn unrecognized_skill_preserves_existing_files_before_build() {
         if let Some(contents) = marker {
             fs::write(destination.join("SKILL.md"), contents).unwrap();
         }
+
         assert_rejected(
             repository,
             &root,
             &root,
             &repository.join("skills/gh-loupe"),
         );
+
         assert_eq!(fs::read(destination.join("notes")).unwrap(), b"keep");
         assert!(!root.join("bin").exists());
     }
@@ -330,6 +338,7 @@ fn missing_bundled_skill_fails_before_installation() {
 
     let binary_root = temporary.0.join("binary root");
     let skill_root = temporary.0.join("skill root");
+
     let output = installer(&script, &binary_root, &skill_root)
         .output()
         .expect("run installer with missing Skill");
@@ -448,6 +457,7 @@ fn later_temporary_directory_failure_removes_earlier_one() {
         &std::env::var_os("PATH").expect("PATH is set"),
     ));
     let search_path = std::env::join_paths(search_paths).expect("join PATH");
+
     let output = installer(repository.join("install.sh"), &binary_root, &skill_root)
         .env("PATH", search_path)
         .env("TMPDIR", &temporary_root)

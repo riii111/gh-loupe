@@ -23,6 +23,7 @@ where
             Ok(false)
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -30,6 +31,7 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Files { limit }),
         target,

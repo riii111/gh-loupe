@@ -46,6 +46,7 @@ pub fn execute(target: &Target, include_resolved: bool) -> Result<Vec<Value>> {
             "number": number,
             "cursor": cursor_tracker.cursor(),
         });
+
         let data = super::query(REVIEW_THREAD_SUMMARIES_QUERY, &variables)?;
         let pull_request = pagination::take_value_at(data, &["repository", "pullRequest"])?;
         if pull_request.is_null() {
@@ -55,6 +56,7 @@ pub fn execute(target: &Target, include_resolved: bool) -> Result<Vec<Value>> {
             );
             return Err(Exit::Runtime(RuntimeError::not_found(message)));
         }
+
         let mut connection = pagination::take_value_at(pull_request, &["reviewThreads"])?;
         summaries.extend(pagination::take_nodes(&mut connection)?);
         let Some(_) = cursor_tracker.next(&connection)? else {

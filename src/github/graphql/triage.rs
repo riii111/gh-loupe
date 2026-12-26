@@ -60,6 +60,7 @@ fn collect(
     let mut result: Option<Value> = None;
     let mut reviews_done = false;
     let mut threads_done = false;
+
     loop {
         let mut pr = if let Some(pr) = first.take() {
             pr
@@ -78,11 +79,13 @@ fn collect(
                 target.repository, target.number
             ))));
         }
+
         if let Some(first) = &result
             && first.get("headRefOid") != pr.get("headRefOid")
         {
             return Err(changed_head());
         }
+
         let object = pr.as_object_mut().ok_or_else(invalid)?;
         let review_page = object.shift_remove("reviews").ok_or_else(invalid)?;
         let thread_page = object.shift_remove("reviewThreads").ok_or_else(invalid)?;
@@ -101,6 +104,7 @@ fn collect(
             }
             threads_done = threads_cursor.next(&thread_page)?.is_none();
         }
+
         if result.is_none() {
             result = Some(pr);
         }
@@ -108,16 +112,19 @@ fn collect(
             break;
         }
     }
+
     let mut pr = result.ok_or_else(invalid)?;
     validate(&pr, number)?;
     let object = pr.as_object_mut().ok_or_else(invalid)?;
     object.insert("approvals".to_owned(), Value::Array(reviews));
     object.insert("unresolvedThreads".to_owned(), Value::from(unresolved));
+
     let commits = object.shift_remove("commits").ok_or_else(invalid)?;
     let head = pr["headRefOid"].as_str().ok_or_else(invalid)?;
     if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(invalid());
     }
+
     let first_page =
         json!({"headRefOid":head, "mergeStateStatus":pr["mergeStateStatus"], "commits":commits});
 
@@ -148,6 +155,7 @@ fn validate(pr: &Value, number: i32) -> Result<()> {
             return Err(invalid());
         }
     }
+
     if pr.get("number").and_then(Value::as_i64) != Some(i64::from(number))
         || pr.get("isDraft").and_then(Value::as_bool).is_none()
     {
@@ -159,6 +167,7 @@ fn validate(pr: &Value, number: i32) -> Result<()> {
     {
         return Err(invalid());
     }
+
     match pr.get("autoMergeRequest") {
         Some(Value::Null) => {}
         Some(value)
@@ -167,6 +176,7 @@ fn validate(pr: &Value, number: i32) -> Result<()> {
                 .is_some_and(|v| v.is_null() || v.is_string()) => {}
         _ => return Err(invalid()),
     }
+
     match pr.get("mergeQueueEntry") {
         Some(Value::Null) => {}
         Some(value)
@@ -191,12 +201,14 @@ fn verify_head(target: &Target, pr: &mut Value, deadline: Instant) -> Result<()>
         .split_once('/')
         .expect("repository is validated");
     std::thread::sleep(Duration::from_millis(300));
+
     let data = super::query_with_deadline(
         "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid mergeable mergeStateStatus } } }",
         &json!({"owner":owner,"name":name,"number":pr["number"]}),
         deadline,
         "triage timed out",
     )?;
+
     let latest = pagination::value_at(&data, &["repository", "pullRequest"])?;
     if latest.is_null() {
         return Err(Exit::Runtime(RuntimeError::not_found(format!(
@@ -254,6 +266,7 @@ fn approvals(page: &Value) -> Result<Vec<Value>> {
                 )),
                 None => Err(invalid()),
             };
+
             let submitted = review
                 .get("submittedAt")
                 .filter(|v| v.is_null() || v.is_string())

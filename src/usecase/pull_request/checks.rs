@@ -133,6 +133,7 @@ impl Check {
                 self.completed_at.map_or(Value::Null, Value::String),
             ),
         ]);
+
         if let Some(annotations) = self.annotations {
             value.insert(
                 "annotations".to_owned(),
@@ -172,6 +173,7 @@ pub fn wait(
         "check wait timed out after {} seconds",
         wait.timeout_seconds
     );
+
     let expected = if wait.head == "current" {
         let head = github::graphql::pull_request_head(target, deadline, &timeout_message);
         if Instant::now() >= deadline {
@@ -181,6 +183,7 @@ pub fn wait(
     } else {
         wait.head
     };
+
     let (head, mut checks, failed, required_confirmed) = poll_checks(
         &expected,
         required,
@@ -192,6 +195,7 @@ pub fn wait(
             );
         },
     )?;
+
     if options.failed_diagnostics || options.include_failed_logs {
         let diagnostic_deadline = diagnostic_deadline(options.timeout_seconds)
             .ok_or_else(|| Exit::message("invalid diagnostic deadline"))?;
@@ -199,6 +203,7 @@ pub fn wait(
             "failed check diagnostics timed out after {} seconds",
             options.timeout_seconds
         );
+
         let mut quiet_options = options;
         quiet_options.quiet = true;
         collect_diagnostics(
@@ -209,6 +214,7 @@ pub fn wait(
             diagnostic_deadline,
             &diagnostic_message,
         )?;
+
         let current_head = github::graphql::diagnostic_head(
             target,
             diagnostic_deadline,
@@ -219,6 +225,7 @@ pub fn wait(
             return Err(wait_exit("headChanged", &expected, Some(&current_head), 4));
         }
     }
+
     let mut data = format_checks(checks, options.selection);
     let status = if failed {
         "failed"
@@ -227,6 +234,7 @@ pub fn wait(
     } else {
         "passed"
     };
+
     if let Some(object) = data.as_object_mut() {
         object.insert("head".to_owned(), Value::String(head));
         object.insert("status".to_owned(), Value::String(status.to_owned()));
@@ -242,6 +250,7 @@ pub fn wait(
             ),
         );
     }
+
     if failed || status == "unconfirmed" {
         return Err(Exit::Wait {
             data,
@@ -260,10 +269,12 @@ fn poll_checks(
 ) -> Result<(String, Vec<Check>, bool, bool)> {
     let mut waiting_for = "unknown";
     let mut last_pending = Vec::new();
+
     loop {
         if expired() {
             return Err(wait_timeout(Some(expected), waiting_for, &last_pending));
         }
+
         let snapshot = fetch();
         if expired() {
             return Err(wait_timeout(Some(expected), waiting_for, &last_pending));
@@ -272,6 +283,7 @@ fn poll_checks(
         if head != expected {
             return Err(wait_exit("headChanged", expected, Some(&head), 4));
         }
+
         let mut checks = validate_check_contexts(&contexts, required)?;
         checks.sort_by(compare_checks);
         let failed = checks
@@ -281,6 +293,7 @@ fn poll_checks(
             || checks
                 .iter()
                 .any(|check| check.bucket == CheckBucket::Pending);
+
         if failed || !pending {
             return Ok((head, checks, failed, merge_state == "CLEAN"));
         }
@@ -324,6 +337,7 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
             options.timeout_seconds
         ))
     })?;
+
     let checks = if diagnostics_requested {
         let (head_oid, contexts) =
             github::graphql::pull_request_check_contexts(target, deadline, &timeout_message)?;
@@ -340,6 +354,7 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         checks
     } else {
         let response = github::checks::checks(target, required)?;
+
         let values = response
             .as_array()
             .ok_or_else(|| Exit::invalid_response("GitHub returned an invalid checks response"))?;
@@ -360,6 +375,7 @@ pub(super) fn triage_contexts(contexts: &[Value]) -> Result<Value> {
     let mut failed = 0_u64;
     let mut pending = 0_u64;
     let mut problems = Vec::new();
+
     for (check, source) in checks.iter().zip(contexts) {
         let required = source
             .get("isRequired")
@@ -374,6 +390,7 @@ pub(super) fn triage_contexts(contexts: &[Value]) -> Result<Value> {
                 CheckBucket::Pending => pending += 1,
             }
         }
+
         if matches!(
             check.bucket,
             CheckBucket::Fail | CheckBucket::Cancel | CheckBucket::Pending
@@ -383,6 +400,7 @@ pub(super) fn triage_contexts(contexts: &[Value]) -> Result<Value> {
             );
         }
     }
+
     Ok(
         serde_json::json!({"required":{"reported":passed + failed + pending,"passed":passed,"failed":failed,"pending":pending,"completeness":"unconfirmed"},"problems":problems}),
     )

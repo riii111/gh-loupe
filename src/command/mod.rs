@@ -34,6 +34,7 @@ pub fn run() -> Result<()> {
         Action::Issue(action) => issue::execute(action, &target, repo)?,
         Action::Search(action) => search::execute(action, &target, repo)?,
     };
+
     let output =
         serde_json::to_string(&result).map_err(|error| Exit::message(error.to_string()))?;
     write_stdout(&format!("{output}\n"))
@@ -55,6 +56,7 @@ fn parse_args() -> Result<Args> {
         print_version()?;
         std::process::exit(0);
     }
+
     let root_positional_only = resource_value == "--";
     if root_positional_only {
         let Some(value) = values.next() else {
@@ -64,6 +66,7 @@ fn parse_args() -> Result<Args> {
         };
         resource_value = value;
     }
+
     if !root_positional_only && (resource_value == "-h" || resource_value == "--help") {
         print_root_help()?;
         std::process::exit(0);
@@ -164,6 +167,7 @@ where
             repo = Some(value.to_owned());
             continue;
         }
+
         match value.as_str() {
             "--repo" => {
                 let Some(value) = values.next() else {
@@ -182,6 +186,7 @@ where
                 if parse_option(option, &mut values)? {
                     continue;
                 }
+
                 if option.starts_with('-') || positionals.len() >= positional_count {
                     unrecognized.push(value);
                 } else {

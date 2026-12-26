@@ -24,6 +24,7 @@ pub fn comments(
 ) -> Result<Value> {
     reject_pull_request(&rest::issue(target)?)?;
     let comments = comments::execute(target, include_details, limit, since)?;
+
     let mut result = Map::new();
     result.insert(
         "repository".to_owned(),
@@ -101,6 +102,7 @@ fn project_labels(issue: &Value) -> Result<Value> {
             Ok(name.to_owned())
         })
         .collect::<Result<Vec<_>>>()?;
+
     names.sort_unstable();
     Ok(Value::Array(names.into_iter().map(Value::String).collect()))
 }
@@ -116,6 +118,7 @@ fn project_logins(value: &Value, field: &str) -> Result<Value> {
                 .ok_or_else(|| Exit::invalid_response("GitHub user login must be a string"))
         })
         .collect::<Result<Vec<_>>>()?;
+
     logins.sort_unstable();
     Ok(Value::Array(
         logins.into_iter().map(Value::String).collect(),

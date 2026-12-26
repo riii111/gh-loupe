@@ -225,6 +225,7 @@ if [ "$1 $2" = "pr checks" ]; then
       fi
       overview_checks="${GH_OVERVIEW_ALL_CHECKS:-default}"
     fi
+
     case "$overview_checks" in
       empty) printf '[]\n' ;;
       no-required)
@@ -249,6 +250,7 @@ if [ "$1 $2" = "pr checks" ]; then
         fi
         ;;
     esac
+
     case "${GH_TEST_CHECKS_STATUS:-failure}" in
       pending) exit 8 ;;
       failure) exit 1 ;;
@@ -258,6 +260,7 @@ if [ "$1 $2" = "pr checks" ]; then
   if [ -n "${GH_TEST_ARGS_FILE:-}" ]; then
     printf '%s\n' "$@" >"$GH_TEST_ARGS_FILE"
   fi
+
   case "${GH_TEST_CHECKS_NEW:-}" in
     startup-pending|startup-fail)
       jq --arg bucket "${GH_TEST_CHECKS_NEW#startup-}" '[.[0] | .state = "STARTUP_FAILURE" | .bucket = $bucket]' "$GH_FIXTURE_DATA/checks-success.json"
@@ -326,6 +329,7 @@ if [ "$1 $2" = "pr checks" ]; then
       ;;
   esac
   printf '[{"name":"ci","state":"SUCCESS","bucket":"pass","link":"https://example.test/ci"}]\n'
+
   case "${GH_TEST_CHECKS_STATUS:-success}" in
     pending) exit 8 ;;
     failure) exit 1 ;;
@@ -343,6 +347,7 @@ if [ "$1 $2" = "api graphql" ]; then
     printf 'GraphQL pull request number must be an integer JSON number\n' >&2
     exit 91
   fi
+
   if [ "${GH_TEST_GRAPHQL_ERROR:-}" = 1 ]; then
     if [ -n "${GH_TEST_GRAPHQL_ERROR_TYPE:-}" ]; then
       printf '{"errors":[{"type":"%s","message":"simulated GraphQL failure"}]}\n' \
@@ -356,6 +361,7 @@ if [ "$1 $2" = "api graphql" ]; then
     printf '{"data":{"repository":{"pullRequest":null}}}\n'
     exit 0
   fi
+
   if jq -e '.query | contains("{ headRefOid }")' <<<"$payload" >/dev/null; then
     jq -e '.variables == {"owner":"riii111","name":"dotfiles","number":42}' <<<"$payload" >/dev/null
     jq -nc --arg sha "${GH_TEST_HEAD_SHA:-ABCDEF0123456789ABCDEF0123456789ABCDEF01}" \
@@ -366,6 +372,7 @@ if [ "$1 $2" = "api graphql" ]; then
     printf '{"errors":[{"message":"Could not resolve to a node with the global id of missing"}]}\n'
     exit 0
   fi
+
   if jq -e '.query | contains("PullRequestFiles")' <<<"$payload" >/dev/null; then
     case "${GH_TEST_PR_FILES:-success}" in
       empty)
@@ -404,6 +411,7 @@ if [ "$1 $2" = "api graphql" ]; then
     esac
     exit 0
   fi
+
   if jq -e '.query | contains("nodes(ids: $ids)")' <<<"$payload" >/dev/null; then
     jq -e '.query | contains("          state")' <<<"$payload" >/dev/null || exit 91
     case "${GH_TEST_THREAD_DETAIL:-success}" in
@@ -456,6 +464,7 @@ JSON
     esac
     exit 0
   fi
+
   if jq -e '.query | contains("ReviewThreadDetailComments")' <<<"$payload" >/dev/null; then
     jq -e '.query | contains("          state")' <<<"$payload" >/dev/null || exit 91
     thread_id="$(jq -r '.variables.id' <<<"$payload")"
@@ -480,6 +489,7 @@ JSON
       printf 'simulated thread detail pagination failure\n' >&2
       exit 34
     fi
+
     if [ -n "${GH_THREAD_DETAIL_PAGINATION:-}" ]; then
       cursor="$(jq -r '.variables.cursor' <<<"$payload")"
       case "${GH_THREAD_DETAIL_PAGINATION}" in
@@ -507,6 +517,7 @@ JSON
 JSON
     exit 0
   fi
+
   if jq -e '.query | contains("ReviewThreadSummaries")' <<<"$payload" >/dev/null; then
     jq -e '.query | contains("comments") | not' <<<"$payload" >/dev/null || exit 91
     if [ -n "${GH_THREAD_PAGINATION:-}" ]; then
@@ -543,6 +554,7 @@ JSON
     fi
     exit 0
   fi
+
   if jq -e '.query | contains("subIssues") and contains("blockedBy") and contains("blocking") and contains("parent")' <<<"$payload" >/dev/null; then
     if [ "${GH_TEST_RELATIONS_GRAPHQL_ERROR:-}" = 1 ]; then
       printf '{"errors":[{"type":"FORBIDDEN","message":"relations denied"}]}'
@@ -596,6 +608,7 @@ JSON
     esac
     exit 0
   fi
+
   if jq -e '.query | contains("reviewDecision")' <<<"$payload" >/dev/null; then
     if [ "${GH_OVERVIEW_GRAPHQL_FAILURE:-}" = 1 ]; then
       printf 'simulated GraphQL overview failure\n' >&2
@@ -620,6 +633,7 @@ JSON
       printf 'overview body query requested unrelated content fields\n' >&2
       exit 89
     fi
+
     if [ "${GH_OVERVIEW_BODY:-}" = invalid ]; then
       cat <<'JSON'
 {"data":{"repository":{"pullRequest":{"number":42,"title":"Add pull request title","url":"https://github.com/riii111/dotfiles/pull/42","body":42,"state":"OPEN","isDraft":false,"headRefOid":"head","baseRefOid":"base","reviewDecision":"APPROVED","mergeStateStatus":"CLEAN","reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}
@@ -649,6 +663,7 @@ JSON
 secret
 </details>
 after'
+
     if [ -n "${GH_OVERVIEW_PAGINATION:-}" ]; then
       cursor="$(jq -r '(.variables.cursor // "initial")' <<<"$payload")"
       case "${GH_OVERVIEW_PAGINATION}" in
@@ -677,6 +692,7 @@ JSON
       fi
       exit 0
     fi
+
     if jq -e '.variables.cursor == "overview-cursor"' <<<"$payload" >/dev/null; then
       if [ "$overview_include_body" -eq 1 ]; then
         jq --arg body "$overview_body" \

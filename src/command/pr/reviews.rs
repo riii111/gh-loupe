@@ -11,6 +11,7 @@ where
 {
     let mut include_details = false;
     let mut limit = None;
+
     let parsed = super::super::parse_subcommand_args(
         values,
         1,
@@ -30,6 +31,7 @@ where
             }
         },
     )?;
+
     let mut positionals = parsed.positionals.into_iter();
     let Some(target) = positionals.next() else {
         return Err(argument_error(
@@ -37,6 +39,7 @@ where
         ));
     };
     super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
+
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Reviews {
             include_details,
@@ -53,6 +56,7 @@ pub(super) fn execute(
     limit: Option<usize>,
 ) -> Result<serde_json::Value> {
     let result = usecase::pull_request::reviews::execute(target, include_details, limit)?;
+
     let mut data = serde_json::Map::new();
     data.insert("reviews".to_owned(), Value::Array(result.reviews));
     if limit.is_some() {

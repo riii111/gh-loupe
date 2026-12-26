@@ -77,6 +77,7 @@ impl RuntimeError {
         } else {
             message
         };
+
         let lower = message.to_ascii_lowercase();
         let (kind, retryable) = if code == Some(4)
             || contains_any(
@@ -129,6 +130,7 @@ impl RuntimeError {
         } else {
             (ErrorKind::GitHubCli, false)
         };
+
         let retry_after_seconds = (kind == ErrorKind::RateLimited)
             .then(|| parse_retry_after_seconds(&lower))
             .flatten();
@@ -345,6 +347,7 @@ mod tests {
             b"resource named corporate limits".as_slice(),
         ] {
             let error = RuntimeError::from_cli_process_failure(Some(1), stderr);
+
             assert_eq!(error.kind, ErrorKind::GitHubCli);
             assert!(!error.retryable);
         }
