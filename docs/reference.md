@@ -5,7 +5,7 @@ All commands are read-only. `TARGET` is an Issue or pull request number, or its 
 ## Output and exit codes
 
 On success (exit 0), a read writes one line of JSON to stdout.
-`schemaVersion` identifies the output format (currently `1`), `observedAt` is the UTC time when gh-loupe prepared the result (RFC 3339), and `data` contains the command-specific result.
+`schemaVersion` identifies the output format (`2` for successful `pr review-threads` results, `1` otherwise), `observedAt` is the UTC time when gh-loupe prepared the result (RFC 3339), and `data` contains the command-specific result.
 
 On retrieval failure (exit 1), stdout is empty and stderr ends with a JSON object containing `schemaVersion` and `error`.
 
@@ -193,8 +193,10 @@ gh-loupe pr review-thread TARGET REVIEW_THREAD_ID [REVIEW_THREAD_ID ...]
 ```
 
 `review-threads` returns unresolved threads by default. `--include-resolved` includes resolved threads as well.
+In schema version 2, `data.reviewThreads` follows GitHub’s response order instead of creation time. Each entry contains `id`, `isResolved`, `isOutdated`, `path`, `line`, `originalLine`, `startLine`, and `diffSide`.
+The list no longer fetches comments or returns `commentCount` and `lastUpdatedAt`. To obtain those values, use `review-thread` with the selected IDs and count the comments or take the latest `updatedAt` per thread.
 
-`review-thread` accepts 1 through 20 thread IDs, returns them in input order under `data.reviewThreads`, and emits no partial JSON when any requested thread fails. Each comment includes its GitHub `state`, including `PENDING` for the authenticated reviewer’s pending comments. Closed `<details>` blocks in comments are omitted by default; `--include-details` preserves them, and `--include-diff-hunk` adds `diffHunk` to every comment.
+`review-thread` accepts 1 through 20 thread IDs, returns them in input order under `data.reviewThreads`, and emits no partial JSON when any requested thread fails. Each comment includes its GitHub `state`, including `PENDING` for the authenticated reviewer’s pending comments. Closed `<details>` blocks in comments are omitted by default; `--include-details` preserves them, and `--include-diff-hunk` fetches and adds `diffHunk` to every comment.
 
 ## Search
 

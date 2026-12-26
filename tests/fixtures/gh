@@ -508,6 +508,7 @@ JSON
     exit 0
   fi
   if jq -e '.query | contains("ReviewThreadSummaries")' <<<"$payload" >/dev/null; then
+    jq -e '.query | contains("comments") | not' <<<"$payload" >/dev/null || exit 91
     if [ -n "${GH_THREAD_PAGINATION:-}" ]; then
       cursor="$(jq -r '(.variables.cursor // "initial")' <<<"$payload")"
       case "${GH_THREAD_PAGINATION}" in
@@ -540,26 +541,6 @@ JSON
     else
       cat "$GH_FIXTURE_DATA/threads-page-1.json"
     fi
-    exit 0
-  fi
-  if jq -e '.query | contains("ReviewThreadSummaryComments")' <<<"$payload" >/dev/null; then
-    if jq -e '.variables.id == "thread-resolved-summary"' <<<"$payload" >/dev/null; then
-      if [ "${GH_FAIL_RESOLVED_COMMENTS:-}" = 1 ]; then
-        printf 'resolved summary comments should not be fetched\n' >&2
-        exit 88
-      fi
-      cat <<'JSON'
-{"data":{"node":{"comments":{"nodes":[{"id":"comment-r2","createdAt":"2025-12-31T01:00:00Z","updatedAt":"2025-12-31T02:00:00Z"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
-JSON
-      exit 0
-    fi
-    if [ "${GH_TEST_COMMENT_PAGE_FAILURE:-}" = 1 ]; then
-      printf 'simulated comment pagination failure\n' >&2
-      exit 33
-    fi
-    cat <<'JSON'
-{"data":{"node":{"comments":{"nodes":[{"id":"comment-b2","createdAt":"2026-01-01T01:00:00Z","updatedAt":"2026-01-03T00:00:00Z"}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}
-JSON
     exit 0
   fi
   if jq -e '.query | contains("subIssues") and contains("blockedBy") and contains("blocking") and contains("parent")' <<<"$payload" >/dev/null; then

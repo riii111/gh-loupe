@@ -94,7 +94,7 @@ run_review_threads() {
   run_cli "$name.review_threads" "$@"
   test ! -s "$tmpdir/$name.review_threads.stderr"
   assert_json '
-    .schemaVersion == 1 and
+    .schemaVersion == 2 and
     (.observedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
     (.data | keys == ["reviewThreads"])
   ' "$tmpdir/$name.review_threads.stdout" >/dev/null
@@ -1095,21 +1095,19 @@ assert_argument_error threads-invalid-repo pr review-threads 42 --repo ../..
 assert_argument_error threads-conflicting-repo \
   pr review-threads https://github.com/riii111/dotfiles/pull/42 --repo other/repo
 
-run_review_threads threads-default GH_FAIL_RESOLVED_COMMENTS=1 -- \
+run_review_threads threads-default -- \
   pr review-threads 42 --repo riii111/dotfiles
 assert_json '
   .data.reviewThreads == [
     {
-      "id": "thread-same-a",
+      "id": "thread-later",
       "isResolved": false,
-      "isOutdated": true,
-      "path": null,
-      "line": null,
-      "originalLine": null,
-      "startLine": null,
-      "diffSide": null,
-      "commentCount": 1,
-      "lastUpdatedAt": "2026-01-01T00:30:00Z"
+      "isOutdated": false,
+      "path": "later.rs",
+      "line": 30,
+      "originalLine": 29,
+      "startLine": 28,
+      "diffSide": "RIGHT"
     },
     {
       "id": "thread-same-b",
@@ -1119,34 +1117,27 @@ assert_json '
       "line": 12,
       "originalLine": 10,
       "startLine": null,
-      "diffSide": "LEFT",
-      "commentCount": 2,
-      "lastUpdatedAt": "2026-01-03T00:00:00Z"
+      "diffSide": "LEFT"
     },
     {
-      "id": "thread-later",
+      "id": "thread-same-a",
       "isResolved": false,
-      "isOutdated": false,
-      "path": "later.rs",
-      "line": 30,
-      "originalLine": 29,
-      "startLine": 28,
-      "diffSide": "RIGHT",
-      "commentCount": 1,
-      "lastUpdatedAt": "2026-01-02T01:00:00Z"
+      "isOutdated": true,
+      "path": null,
+      "line": null,
+      "originalLine": null,
+      "startLine": null,
+      "diffSide": null
     }
-  ] and
-  ([.. | objects | keys[]] | any(. == "body" or . == "author" or . == "url" or . == "diffHunk" or . == "resolvedBy") | not)
+  ]
 ' "$tmpdir/threads-default.review_threads.stdout" >/dev/null
 test "$(wc -l <"$tmpdir/threads-default.review_threads.stdout")" -eq 1
 
 run_review_threads threads-including-resolved -- \
   pr review-threads 42 --repo riii111/dotfiles --include-resolved
 assert_json '
-  .data.reviewThreads[0].id == "thread-resolved-summary" and
-  .data.reviewThreads[0].commentCount == 2 and
-  .data.reviewThreads[0].lastUpdatedAt == "2025-12-31T02:00:00Z" and
-  (.data.reviewThreads | length == 4)
+  (.data.reviewThreads | map(.id)) == ["thread-later", "thread-same-b", "thread-resolved-summary", "thread-same-a"] and
+  .data.reviewThreads[2].isResolved
 ' "$tmpdir/threads-including-resolved.review_threads.stdout" >/dev/null
 test "$(wc -l <"$tmpdir/threads-including-resolved.review_threads.stdout")" -eq 1
 
@@ -1165,8 +1156,6 @@ done
 
 assert_runtime_failure threads-thread-page-failure network runtime \
   GH_TEST_THREAD_PAGE_FAILURE=1 -- pr review-threads 42 --repo riii111/dotfiles
-assert_runtime_failure threads-comment-page-failure githubCli runtime \
-  GH_TEST_COMMENT_PAGE_FAILURE=1 -- pr review-threads 42 --repo riii111/dotfiles
 assert_runtime_failure threads-missing-pr notFound runtime \
   GH_TEST_MISSING_PR=1 -- pr review-threads 42 --repo riii111/dotfiles
 assert_runtime_failure threads-graphql-error githubCli runtime \
@@ -1236,12 +1225,13 @@ assert_json '
 ' "$tmpdir/thread-default.review_thread.stdout" >/dev/null
 test "$(wc -l <"$tmpdir/thread-default.review_thread.stdout")" -eq 1
 
-run_review_thread thread-diff-hunk -- \
+run_review_thread thread-diff-hunk GH_TEST_GRAPHQL_PAYLOADS_FILE="$tmpdir/thread-diff.payloads" -- \
   pr review-thread 42 thread-detail --repo riii111/dotfiles --include-diff-hunk
 assert_json '
   [.data.reviewThreads[0].comments[].diffHunk] == ["@@ a", "@@ b", "@@ z"] and
   (.data.reviewThreads[0].comments | all(keys == ["author", "body", "createdAt", "diffHunk", "id", "replyToId", "state", "updatedAt", "url"]))
 ' "$tmpdir/thread-diff-hunk.review_thread.stdout" >/dev/null
+assert_json -s 'length == 2 and all(.variables.includeDiffHunk == true)' "$tmpdir/thread-diff.payloads"
 test "$(wc -l <"$tmpdir/thread-diff-hunk.review_thread.stdout")" -eq 1
 
 run_review_thread thread-details-default GH_TEST_THREAD_DETAILS=1 -- \
@@ -1310,12 +1300,14 @@ assert_argument_error_without_github thread-query-passthrough \
 payloads_file="$tmpdir/thread-query.payloads"
 run_review_thread thread-query-shape GH_TEST_GRAPHQL_PAYLOADS_FILE="$payloads_file" -- \
   pr review-thread 42 thread-a thread-b --repo riii111/dotfiles
-assert_json -s "
+assert_json -s '
   length == 3 and
-  .[0].variables.ids == [\"thread-a\", \"thread-b\"] and
-  (.[0].query | contains(\"nodes(ids: \$ids)\")) and
-  ([.[1:][] | .variables | keys] | all(. == [\"cursor\", \"id\"]))
-" "$payloads_file" >/dev/null
+  .[0].variables.ids == ["thread-a", "thread-b"] and
+  (.[0].query | contains("nodes(ids: $ids)")) and
+  all(.[1:][]; (.variables | keys) == ["cursor", "id", "includeDiffHunk"]) and
+  all(.variables.includeDiffHunk == false and
+      (.query | contains("$includeDiffHunk: Boolean!") and contains("diffHunk @include(if: $includeDiffHunk)")))
+' "$payloads_file" >/dev/null
 
 assert_runtime_failure thread-second-page-failure githubCli runtime \
   GH_TEST_THREAD_DETAIL_SECOND_PAGE_FAILURE=1 -- \
