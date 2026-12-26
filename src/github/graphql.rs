@@ -128,7 +128,7 @@ pub fn pull_request_head(
     )?;
     let pr = pagination::value_at(&data, &["repository", "pullRequest"])?;
     if pr.is_null() {
-        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+        return Err(Exit::Runtime(RuntimeError::not_found(format!(
             "pull request not found: {}#{}",
             target.repository, target.number
         ))));
@@ -186,7 +186,7 @@ fn check_contexts(
             pagination::take_value_at(data, &["repository", "pullRequest"])?
         };
         if pull_request.is_null() {
-            return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
@@ -271,7 +271,7 @@ pub fn pull_request_overview(target: &Target, include_body: bool) -> Result<(Val
         let data = query(document, &variables)?;
         let mut current = pagination::take_value_at(data, &["repository", "pullRequest"])?;
         if current.is_null() {
-            return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
@@ -344,9 +344,9 @@ fn execute_query(
 
 fn graphql_response(response: Value) -> Result<QueryResponse> {
     let Value::Object(mut response) = response else {
-        return Err(Exit::runtime(&RuntimeError::invalid_response(
+        return Err(Exit::invalid_response(
             "GitHub returned a GraphQL response without data",
-        )));
+        ));
     };
     if let Some(errors) = response.shift_remove("errors") {
         return Ok(QueryResponse::Errors(errors));
@@ -354,11 +354,7 @@ fn graphql_response(response: Value) -> Result<QueryResponse> {
     response
         .shift_remove("data")
         .map(QueryResponse::Data)
-        .ok_or_else(|| {
-            Exit::runtime(&RuntimeError::invalid_response(
-                "GitHub returned a GraphQL response without data",
-            ))
-        })
+        .ok_or_else(|| Exit::invalid_response("GitHub returned a GraphQL response without data"))
 }
 
 pub(super) fn graphql_error(errors: &Value) -> Exit {
@@ -368,7 +364,7 @@ pub(super) fn graphql_error(errors: &Value) -> Exit {
         .and_then(|error| error.get("type"))
         .and_then(Value::as_str)
         .map_or(ErrorKind::GitHubCli, graphql_error_kind);
-    Exit::runtime(&RuntimeError {
+    Exit::Runtime(RuntimeError {
         kind,
         message: graphql_error_message(errors),
         retryable: kind == ErrorKind::RateLimited,
@@ -433,7 +429,5 @@ fn bool_or_null(value: &Value) -> bool {
 }
 
 pub(super) fn invalid_graphql_response() -> Exit {
-    Exit::runtime(&RuntimeError::invalid_response(
-        "GitHub returned an invalid GraphQL response",
-    ))
+    Exit::invalid_response("GitHub returned an invalid GraphQL response")
 }

@@ -242,7 +242,7 @@ fn review_thread_node<'a>(data: &'a Value, review_thread_id: &str) -> Result<&'a
 }
 
 fn not_found(message: impl Into<String>) -> Exit {
-    Exit::runtime(&RuntimeError::not_found(message))
+    Exit::Runtime(RuntimeError::not_found(message))
 }
 
 fn invalid_response_with_id(message: &str, review_thread_id: &str) -> Exit {
@@ -253,29 +253,11 @@ fn invalid_response_with_context(message: &str, context: &str) -> Exit {
     Exit::invalid_response(format!("{message} ({context})"))
 }
 
-fn with_context(error: Exit, context: &str) -> Exit {
-    let Exit { message, code } = error;
-    let Ok(mut value) = serde_json::from_str::<Value>(&message) else {
-        return Exit { message, code };
-    };
-    let Some(error_object) = value.get_mut("error").and_then(Value::as_object_mut) else {
-        return Exit { message, code };
-    };
-    let Some(error_message) = error_object
-        .get("message")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    else {
-        return Exit { message, code };
-    };
-    error_object.insert(
-        "message".to_owned(),
-        Value::String(format!("{error_message} ({context})")),
-    );
-    let Ok(message) = serde_json::to_string(&value) else {
-        return Exit { message, code };
-    };
-    Exit { message, code }
+fn with_context(mut error: Exit, context: &str) -> Exit {
+    if let Exit::Runtime(detail) = &mut error {
+        detail.message = format!("{} ({context})", detail.message);
+    }
+    error
 }
 
 fn query(document: &str, variables: &Value, context: &str) -> Result<Value> {

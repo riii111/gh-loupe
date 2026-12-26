@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use super::checks::CheckBucket;
-use crate::error::{Exit, Result, RuntimeError};
+use crate::error::{Exit, Result};
 use crate::github::{checks, graphql};
 use crate::markdown;
 use crate::model::Target;
@@ -82,9 +82,7 @@ fn project_body(pull_request: &mut Value, include_details: bool) -> Result<()> {
 }
 
 fn invalid_graphql_response() -> Exit {
-    Exit::runtime(&RuntimeError::invalid_response(
-        "GitHub returned an invalid GraphQL response",
-    ))
+    Exit::invalid_response("GitHub returned an invalid GraphQL response")
 }
 
 fn summarize_required_checks(checks: &Value) -> Result<Value> {

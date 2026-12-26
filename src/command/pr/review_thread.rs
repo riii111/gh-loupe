@@ -119,7 +119,7 @@ mod tests {
             panic!("expected an argument error")
         };
 
-        assert_eq!(error.code, 2);
+        assert_eq!(error.code(), 2);
         assert!(
             error
                 .stderr_line()

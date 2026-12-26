@@ -80,7 +80,7 @@ pub fn fetch_batch(
                 };
                 checks.push((target, fields));
             }
-            Err(e) if !is_individual(&e) => return Err(e),
+            Err(e) if e.pr_error().is_none() => return Err(e),
             Err(_) => {}
         }
         results.push(result);
@@ -107,31 +107,22 @@ pub fn fetch_batch(
     Ok(results)
 }
 
-fn is_individual(e: &Exit) -> bool {
-    serde_json::from_str::<Value>(e.stderr_line()).is_ok_and(|v| {
-        matches!(
-            v["error"]["kind"].as_str(),
-            Some("notFound" | "authorization" | "invalidResponse")
-        )
-    })
-}
-
 fn read(requests: &[(&Target, Fields)], deadline: Instant) -> Result<Vec<Result<Value>>> {
     match query_rows(requests, deadline) {
         Ok(rows) => Ok(rows),
         // gh が一部の PR のエラーで非ゼロ終了した場合、失敗した段階だけを個別に読み直す。
-        Err(e) if is_individual(&e) && requests.len() > 1 => {
+        Err(e) if e.pr_error().is_some() && requests.len() > 1 => {
             let mut rows = Vec::new();
             for request in requests {
                 match query_rows(std::slice::from_ref(request), deadline) {
                     Ok(row) => rows.extend(row),
-                    Err(e) if is_individual(&e) => rows.push(Err(e)),
+                    Err(e) if e.pr_error().is_some() => rows.push(Err(e)),
                     Err(e) => return Err(e),
                 }
             }
             Ok(rows)
         }
-        Err(e) if is_individual(&e) => Ok(vec![Err(e)]),
+        Err(e) if e.pr_error().is_some() => Ok(vec![Err(e)]),
         Err(e) => Err(e),
     }
 }
@@ -174,7 +165,7 @@ fn query_rows(requests: &[(&Target, Fields)], deadline: Instant) -> Result<Vec<R
         .map(|(i, (target, _))| {
             let row = object.shift_remove(&format!("p{i}")).ok_or_else(invalid)?;
             if row.is_null() {
-                return Err(Exit::runtime(&RuntimeError::not_found(format!(
+                return Err(Exit::Runtime(RuntimeError::not_found(format!(
                     "pull request not found: {}#{}",
                     target.repository, target.number
                 ))));

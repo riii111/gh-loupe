@@ -243,8 +243,8 @@ pub fn wait(
         );
     }
     if failed || status == "unconfirmed" {
-        return Err(Exit {
-            message: serde_json::json!({"schemaVersion": 1, "data": data}).to_string(),
+        return Err(Exit::Wait {
+            data,
             code: if failed { 3 } else { 6 },
         });
     }
@@ -299,11 +299,17 @@ fn poll_checks(
 }
 
 fn wait_timeout(expected: Option<&str>, waiting_for: &str, pending: &[Value]) -> Exit {
-    Exit { message: serde_json::json!({"schemaVersion": 1, "data": {"status": "timeout", "head": expected, "waitingFor": waiting_for, "pendingChecks": pending}}).to_string(), code: 5 }
+    Exit::Wait {
+        data: serde_json::json!({"status": "timeout", "head": expected, "waitingFor": waiting_for, "pendingChecks": pending}),
+        code: 5,
+    }
 }
 
 fn wait_exit(status: &str, expected: &str, actual: Option<&str>, code: i32) -> Exit {
-    Exit { message: serde_json::json!({"schemaVersion": 1, "data": {"status": status, "head": expected, "actualHead": actual}}).to_string(), code }
+    Exit::Wait {
+        data: serde_json::json!({"status": status, "head": expected, "actualHead": actual}),
+        code,
+    }
 }
 
 pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions) -> Result<Value> {
@@ -312,12 +318,11 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
         "failed check diagnostics timed out after {} seconds",
         options.timeout_seconds
     );
-    let deadline = diagnostic_deadline(options.timeout_seconds).ok_or_else(|| Exit {
-        message: format!(
+    let deadline = diagnostic_deadline(options.timeout_seconds).ok_or_else(|| {
+        Exit::Argument(format!(
             "argument --timeout: {} seconds cannot be represented as a diagnostic deadline",
             options.timeout_seconds
-        ),
-        code: 2,
+        ))
     })?;
     let checks = if diagnostics_requested {
         let (head_oid, contexts) =
@@ -457,6 +462,13 @@ mod wait_tests {
     use std::cell::Cell;
     use std::collections::VecDeque;
 
+    fn timeout_data(error: Exit) -> Value {
+        let Exit::Wait { data, code: 5 } = error else {
+            panic!("expected wait timeout");
+        };
+        data
+    }
+
     fn context(state: &str, required: bool) -> Value {
         json!({"__typename": "StatusContext", "context": "ci", "state": state, "isRequired": required, "targetUrl": null})
     }
@@ -527,10 +539,9 @@ mod wait_tests {
             .err()
             .expect("timeout");
 
-            assert_eq!(error.code, 5);
-            let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-            assert_eq!(value["data"]["waitingFor"], "checks");
-            assert_eq!(value["data"]["pendingChecks"], json!([]));
+            let data = timeout_data(error);
+            assert_eq!(data["waitingFor"], "checks");
+            assert_eq!(data["pendingChecks"], json!([]));
         }
     }
 
@@ -554,10 +565,10 @@ mod wait_tests {
         .err()
         .expect("timeout");
 
-        let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-        assert_eq!(value["data"]["waitingFor"], "completion");
+        let data = timeout_data(error);
+        assert_eq!(data["waitingFor"], "completion");
         assert_eq!(
-            value["data"]["pendingChecks"],
+            data["pendingChecks"],
             json!([{"name":"ci", "state":"PENDING"}])
         );
     }
@@ -591,9 +602,9 @@ mod wait_tests {
         .err()
         .expect("timeout");
 
-        let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
+        let data = timeout_data(error);
         assert_eq!(
-            value["data"]["pendingChecks"],
+            data["pendingChecks"],
             json!([
                 {"name":"alpha", "state":"EXPECTED"},
                 {"name":"zeta", "state":"PENDING"}
@@ -633,11 +644,10 @@ mod wait_tests {
             .err()
             .expect("timeout");
 
-            assert_eq!(error.code, 5);
-            let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
-            assert_eq!(value["data"]["waitingFor"], "completion");
+            let data = timeout_data(error);
+            assert_eq!(data["waitingFor"], "completion");
             assert_eq!(
-                value["data"]["pendingChecks"],
+                data["pendingChecks"],
                 json!([{"name":"ci", "state":"PENDING"}])
             );
         }

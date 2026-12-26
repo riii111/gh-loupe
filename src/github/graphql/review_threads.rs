@@ -53,7 +53,7 @@ pub fn execute(target: &Target, include_resolved: bool) -> Result<Vec<Value>> {
                 "pull request not found: {}#{}",
                 target.repository, target.number
             );
-            return Err(Exit::runtime(&RuntimeError::not_found(message)));
+            return Err(Exit::Runtime(RuntimeError::not_found(message)));
         }
         let mut connection = pagination::take_value_at(pull_request, &["reviewThreads"])?;
         summaries.extend(pagination::take_nodes(&mut connection)?);

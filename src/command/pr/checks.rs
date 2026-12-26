@@ -26,7 +26,7 @@ where
         print_help,
         |option, values| {
             if let Some(value) = super::super::exact_long_option_value(option, "--timeout") {
-                timeout_seconds = parse_timeout(value)?;
+                timeout_seconds = parse_timeout(value, "--timeout")?;
                 return Ok(true);
             }
             if let Some(value) = super::super::exact_long_option_value(option, "--head") {
@@ -34,7 +34,7 @@ where
                 return Ok(true);
             }
             if let Some(value) = super::super::exact_long_option_value(option, "--wait-timeout") {
-                wait_timeout_seconds = parse_wait_timeout(value)?;
+                wait_timeout_seconds = parse_timeout(value, "--wait-timeout")?;
                 wait_timeout_set = true;
                 return Ok(true);
             }
@@ -49,7 +49,7 @@ where
                     if option == "--head" {
                         head = Some(value);
                     } else {
-                        wait_timeout_seconds = parse_wait_timeout(&value)?;
+                        wait_timeout_seconds = parse_timeout(&value, "--wait-timeout")?;
                         wait_timeout_set = true;
                     }
                 }
@@ -118,7 +118,7 @@ fn next_timeout(values: &mut impl Iterator<Item = String>) -> Result<u64> {
         .next()
         .filter(|value| !value.starts_with('-'))
         .ok_or_else(|| argument_error("argument --timeout: expected one argument"))?;
-    parse_timeout(&value)
+    parse_timeout(&value, "--timeout")
 }
 
 fn validate_wait(wait: bool, head: Option<&str>, wait_timeout_set: bool) -> Result<()> {
@@ -138,31 +138,28 @@ fn validate_wait(wait: bool, head: Option<&str>, wait_timeout_set: bool) -> Resu
     Ok(())
 }
 
-fn parse_timeout(value: &str) -> Result<u64> {
+fn parse_timeout(value: &str, option: &str) -> Result<u64> {
     let seconds = value
         .parse::<u64>()
         .ok()
         .filter(|seconds| *seconds > 0)
-        .ok_or_else(|| argument_error("argument --timeout: expected a positive integer"))?;
+        .ok_or_else(|| {
+            argument_error(&format!("argument {option}: expected a positive integer"))
+        })?;
     if Instant::now()
         .checked_add(Duration::from_secs(seconds))
         .is_none()
     {
-        return Err(argument_error(
-            "argument --timeout: value cannot be represented as a diagnostic deadline",
-        ));
+        let kind = if option == "--timeout" {
+            "diagnostic"
+        } else {
+            "wait"
+        };
+        return Err(argument_error(&format!(
+            "argument {option}: value cannot be represented as a {kind} deadline"
+        )));
     }
     Ok(seconds)
-}
-
-fn parse_wait_timeout(value: &str) -> Result<u64> {
-    parse_timeout(value).map_err(|mut error| {
-        error.message = error
-            .message
-            .replace("argument --timeout:", "argument --wait-timeout:")
-            .replace("diagnostic deadline", "wait deadline");
-        error
-    })
 }
 
 fn usage() -> String {

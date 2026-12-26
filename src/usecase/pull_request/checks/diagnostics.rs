@@ -226,7 +226,7 @@ fn ensure_before_deadline(deadline: Instant, timeout_message: &str) -> Result<()
     if Instant::now() < deadline {
         return Ok(());
     }
-    Err(Exit::runtime(&RuntimeError {
+    Err(Exit::Runtime(RuntimeError {
         kind: ErrorKind::Timeout,
         message: timeout_message.to_owned(),
         retryable: true,

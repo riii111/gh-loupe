@@ -93,10 +93,7 @@ pub fn argument_error(usage: &str, command: &str, message: &str) -> Exit {
     } else {
         format!("{PROGRAM_NAME} {command}")
     };
-    Exit {
-        message: format!("{usage}\n{command}: error: {message}"),
-        code: 2,
-    }
+    Exit::Argument(format!("{usage}\n{command}: error: {message}"))
 }
 
 pub fn exact_long_option_value<'a>(value: &'a str, option: &str) -> Option<&'a str> {

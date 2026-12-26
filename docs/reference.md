@@ -79,7 +79,7 @@ With `--compact`, restore omitted fields on **successful PRs only** as follows.
 | `reviewDecision`, `autoMergeRequest`, `mergeQueueEntry` | `null` |
 | `approvals`, `checks.problems` | `[]` |
 | `url` | `https://github.com/{data.repository}/pull/{number}` (only exact matches are omitted) |
-| `checks.required.completeness` | `data.checks.required.completeness`, present only when all successful PRs share a value. Different values stay on each PR. |
+| `checks.required.completeness` | `data.checks.required.completeness`, set to `unconfirmed` when at least one PR succeeds and omitted otherwise. |
 
 A PR in `data.errors` failed retrieval. Search omissions are unobserved. Neither has implied defaults. The standard format keeps all per-PR fields.
 

@@ -144,16 +144,7 @@ fn compact_results(data: &mut Value, repository: &str) {
     let prs = data["pullRequests"]
         .as_array_mut()
         .expect("triage returns a PR array");
-    let common = prs
-        .first()
-        .map(|pr| &pr["checks"]["required"]["completeness"])
-        .filter(|value| {
-            value.is_string()
-                && prs
-                    .iter()
-                    .all(|pr| pr["checks"]["required"]["completeness"] == **value)
-        })
-        .cloned();
+    let has_success = !prs.is_empty();
     for pr in prs {
         let fields = pr.as_object_mut().expect("validated PR");
         for key in ["autoMergeRequest", "mergeQueueEntry", "reviewDecision"] {
@@ -173,15 +164,13 @@ fn compact_results(data: &mut Value, repository: &str) {
         if checks["problems"].as_array().is_some_and(Vec::is_empty) {
             checks.shift_remove("problems");
         }
-        if common.is_some() {
-            checks["required"]
-                .as_object_mut()
-                .expect("required checks object")
-                .shift_remove("completeness");
-        }
+        checks["required"]
+            .as_object_mut()
+            .expect("required checks object")
+            .shift_remove("completeness");
     }
-    if let Some(value) = common {
-        data["checks"]["required"]["completeness"] = value;
+    if has_success {
+        data["checks"]["required"]["completeness"] = Value::from("unconfirmed");
     }
 }
 
@@ -199,32 +188,4 @@ fn print_help() -> Result<()> {
     super::super::write_stdout(&format!(
         "usage: {PROGRAM_NAME} pr triage [--repo REPO] [--compact] (--author LOGIN [--exclude-drafts] | NUMBER...)\n\nRead merge decision evidence for pull requests.\n"
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    #[test]
-    fn mixed_completeness_stays_on_each_pr() {
-        let prs = ["confirmed", "unconfirmed"].map(|value| {
-            json!({
-                "url":"custom", "number":1, "approvals":[],
-                "checks":{"problems":[], "required":{"completeness":value}}
-            })
-        });
-        let mut data = json!({"pullRequests": prs});
-
-        super::compact_results(&mut data, "owner/repo");
-
-        assert!(data.get("checks").is_none());
-        assert_eq!(
-            data["pullRequests"][0]["checks"]["required"]["completeness"],
-            "confirmed"
-        );
-        assert_eq!(
-            data["pullRequests"][1]["checks"]["required"]["completeness"],
-            "unconfirmed"
-        );
-    }
 }

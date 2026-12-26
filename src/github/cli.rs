@@ -177,7 +177,7 @@ where
 }
 
 pub(super) fn runtime_cli_failure(code: Option<i32>, stderr: &[u8]) -> Exit {
-    Exit::runtime(&RuntimeError::from_cli_process_failure(code, stderr))
+    Exit::Runtime(RuntimeError::from_cli_process_failure(code, stderr))
 }
 
 fn runtime_exit(
@@ -186,7 +186,7 @@ fn runtime_exit(
     retryable: bool,
     retry_after_seconds: Option<u64>,
 ) -> Exit {
-    Exit::runtime(&RuntimeError {
+    Exit::Runtime(RuntimeError {
         kind,
         message,
         retryable,

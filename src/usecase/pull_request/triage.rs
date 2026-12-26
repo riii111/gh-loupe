@@ -74,20 +74,10 @@ pub fn execute(
             match result.and_then(format_pr) {
                 Ok(pr) => results.push(pr),
                 Err(error) => {
-                    let envelope: Value = serde_json::from_str(error.stderr_line())
-                        .map_err(|_| Exit::message("invalid error envelope"))?;
-                    let detail = envelope
-                        .get("error")
-                        .ok_or_else(|| Exit::message("invalid error envelope"))?;
-                    if matches!(
-                        detail.get("kind").and_then(Value::as_str),
-                        Some(
-                            "authentication" | "network" | "rateLimited" | "timeout" | "githubCli"
-                        )
-                    ) {
+                    let Some(pr_error) = error.pr_error() else {
                         return Err(error);
-                    }
-                    errors.push(json!({"number":number.parse::<u64>().map_err(|_| Exit::invalid_response("invalid PR number"))?,"error":detail}));
+                    };
+                    errors.push(json!({"number":number.parse::<u64>().map_err(|_| Exit::invalid_response("invalid PR number"))?,"error":pr_error.detail()}));
                 }
             }
         }

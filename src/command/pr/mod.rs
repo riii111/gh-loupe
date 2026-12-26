@@ -219,13 +219,10 @@ fn pr_argument_error(message: &str) -> Exit {
 }
 
 fn missing_subcommand_error(target: &str) -> Exit {
-    Exit {
-        message: format!(
-            "{}\n{PROGRAM_NAME} pr: error: a subcommand is required\n\nTry:\n  {PROGRAM_NAME} pr head {target}\n  {PROGRAM_NAME} pr overview {target}\n  {PROGRAM_NAME} pr comments {target}\n  {PROGRAM_NAME} pr files {target}\n  {PROGRAM_NAME} pr reviews {target}\n  {PROGRAM_NAME} pr review-threads {target}\n  {PROGRAM_NAME} pr checks {target}",
-            usage()
-        ),
-        code: 2,
-    }
+    Exit::Argument(format!(
+        "{}\n{PROGRAM_NAME} pr: error: a subcommand is required\n\nTry:\n  {PROGRAM_NAME} pr head {target}\n  {PROGRAM_NAME} pr overview {target}\n  {PROGRAM_NAME} pr comments {target}\n  {PROGRAM_NAME} pr files {target}\n  {PROGRAM_NAME} pr reviews {target}\n  {PROGRAM_NAME} pr review-threads {target}\n  {PROGRAM_NAME} pr checks {target}",
+        usage()
+    ))
 }
 
 fn print_help() -> Result<()> {

@@ -73,7 +73,7 @@ fn collect(
             pagination::take_value_at(data, &["repository", "pullRequest"])?
         };
         if pr.is_null() {
-            return Err(Exit::runtime(&RuntimeError::not_found(format!(
+            return Err(Exit::Runtime(RuntimeError::not_found(format!(
                 "pull request not found: {}#{}",
                 target.repository, target.number
             ))));
@@ -199,7 +199,7 @@ fn verify_head(target: &Target, pr: &mut Value, deadline: Instant) -> Result<()>
     )?;
     let latest = pagination::value_at(&data, &["repository", "pullRequest"])?;
     if latest.is_null() {
-        return Err(Exit::runtime(&RuntimeError::not_found(format!(
+        return Err(Exit::Runtime(RuntimeError::not_found(format!(
             "pull request not found: {}#{}",
             target.repository, target.number
         ))));

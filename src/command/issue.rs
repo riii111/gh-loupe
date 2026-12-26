@@ -89,13 +89,10 @@ fn issue_argument_error(message: &str) -> Exit {
 }
 
 fn missing_subcommand_error(target: &str) -> Exit {
-    Exit {
-        message: format!(
-            "{}\n{PROGRAM_NAME} issue: error: a subcommand is required\n\nTry:\n  {PROGRAM_NAME} issue overview {target}\n  {PROGRAM_NAME} issue comments {target}\n  {PROGRAM_NAME} issue relations {target}",
-            usage()
-        ),
-        code: 2,
-    }
+    Exit::Argument(format!(
+        "{}\n{PROGRAM_NAME} issue: error: a subcommand is required\n\nTry:\n  {PROGRAM_NAME} issue overview {target}\n  {PROGRAM_NAME} issue comments {target}\n  {PROGRAM_NAME} issue relations {target}",
+        usage()
+    ))
 }
 
 fn print_help() -> Result<()> {
