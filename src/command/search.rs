@@ -1,9 +1,9 @@
+use crate::command::{PROGRAM_NAME, limit_option};
 use crate::error::{Exit, Result};
 use crate::output;
 use crate::usecase;
 
 const DEFAULT_LIMIT: usize = 20;
-const MAX_LIMIT: usize = 100;
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
@@ -11,29 +11,25 @@ pub(super) enum Action {
     PullRequests { limit: usize },
 }
 
-pub(super) fn parse<I>(program: &str, mut remaining: I) -> Result<super::Args>
+pub(super) fn parse<I>(mut remaining: I) -> Result<super::Args>
 where
     I: Iterator<Item = String>,
 {
     let Some(subcommand) = remaining.next() else {
         return Err(search_argument_error(
-            program,
             "the following arguments are required: subcommand",
         ));
     };
     match subcommand.as_str() {
-        "issues" => parse_args(program, remaining, ActionKind::Issues),
-        "prs" => parse_args(program, remaining, ActionKind::PullRequests),
+        "issues" => parse_args(remaining, ActionKind::Issues),
+        "prs" => parse_args(remaining, ActionKind::PullRequests),
         "-h" | "--help" => {
-            print_help(program)?;
+            print_help()?;
             std::process::exit(0);
         }
-        _ => Err(search_argument_error(
-            program,
-            &format!(
-                "argument subcommand: invalid choice: '{subcommand}' (choose from 'issues', 'prs')"
-            ),
-        )),
+        _ => Err(search_argument_error(&format!(
+            "argument subcommand: invalid choice: '{subcommand}' (choose from 'issues', 'prs')"
+        ))),
     }
 }
 
@@ -43,63 +39,38 @@ enum ActionKind {
     PullRequests,
 }
 
-fn parse_args<I>(program: &str, values: I, kind: ActionKind) -> Result<super::Args>
+fn parse_args<I>(values: I, kind: ActionKind) -> Result<super::Args>
 where
     I: Iterator<Item = String>,
 {
     let mut limit = DEFAULT_LIMIT;
-    let print_help: fn(&str) -> Result<()> = match kind {
+    let print_help: fn() -> Result<()> = match kind {
         ActionKind::Issues => print_issues_help,
         ActionKind::PullRequests => print_pull_requests_help,
     };
-    let parsed = super::parse_subcommand_args(
-        program,
-        values,
-        1,
-        argument_error,
-        print_help,
-        |option, values| {
-            if let Some(value) = super::exact_long_option_value(option, "--limit") {
-                limit = parse_limit(value, program)?;
+    let parsed =
+        super::parse_subcommand_args(values, 1, argument_error, print_help, |option, values| {
+            if let Some(value) = limit_option(option, values).map_err(argument_error)? {
+                limit = usize::from(value);
                 return Ok(true);
             }
-            if option == "--limit" {
-                let Some(value) = values.next() else {
-                    return Err(argument_error(
-                        program,
-                        "argument --limit: expected one argument",
-                    ));
-                };
-                if value != "-" && value.starts_with('-') {
-                    return Err(argument_error(
-                        program,
-                        "argument --limit: expected one argument",
-                    ));
-                }
-                limit = parse_limit(&value, program)?;
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        },
-    )?;
+            Ok(false)
+        })?;
     let mut positionals = parsed.positionals.into_iter();
     let Some(query) = positionals.next() else {
         return Err(argument_error(
-            program,
             "the following arguments are required: query",
         ));
     };
     if query.trim().is_empty() {
-        return Err(argument_error(program, "query must not be empty"));
+        return Err(argument_error("query must not be empty"));
     }
     if contains_scope_or_type_qualifier(&query) {
         return Err(argument_error(
-            program,
             "query must not contain repository or issue type qualifiers",
         ));
     }
-    super::unrecognized_args(program, argument_error, &parsed.unrecognized)?;
+    super::unrecognized_args(argument_error, &parsed.unrecognized)?;
     let action = match kind {
         ActionKind::Issues => Action::Issues { limit },
         ActionKind::PullRequests => Action::PullRequests { limit },
@@ -108,7 +79,6 @@ where
         action: super::Action::Search(action),
         target: query,
         repo: parsed.repo,
-        program: program.to_owned(),
     })
 }
 
@@ -125,24 +95,12 @@ fn contains_scope_or_type_qualifier(query: &str) -> bool {
     })
 }
 
-fn parse_limit(value: &str, program: &str) -> Result<usize> {
-    let limit = value.parse::<usize>().ok();
-    if !limit.is_some_and(|limit| (1..=MAX_LIMIT).contains(&limit)) {
-        return Err(argument_error(
-            program,
-            "argument --limit: must be between 1 and 100",
-        ));
-    }
-    Ok(limit.expect("limit was validated"))
-}
-
 pub(super) fn execute(
     action: Action,
     query: &str,
     repo: Option<String>,
-    program: &str,
 ) -> Result<serde_json::Value> {
-    let repository = super::target::resolve_repo(repo, argument_error, program)?;
+    let repository = super::target::resolve_repo(repo, argument_error)?;
     let data = match action {
         Action::Issues { limit } => usecase::search::issues(&repository, query, limit)?,
         Action::PullRequests { limit } => {
@@ -152,42 +110,43 @@ pub(super) fn execute(
     Ok(output::success(data))
 }
 
-fn usage(program: &str) -> String {
-    format!("usage: {program} search [-h] {{issues,prs}} ...")
+fn usage() -> String {
+    format!("usage: {PROGRAM_NAME} search [-h] {{issues,prs}} ...")
 }
 
-fn search_argument_error(program: &str, message: &str) -> Exit {
-    super::argument_error(program, &usage(program), "search", message)
+fn search_argument_error(message: &str) -> Exit {
+    super::argument_error(&usage(), "search", message)
 }
 
-fn argument_error(program: &str, message: &str) -> Exit {
+fn argument_error(message: &str) -> Exit {
     super::argument_error(
-        program,
-        &format!("usage: {program} search {{issues,prs}} [-h] [--repo REPO] [--limit N] query"),
+        &format!(
+            "usage: {PROGRAM_NAME} search {{issues,prs}} [-h] [--repo REPO] [--limit N] query"
+        ),
         "search",
         message,
     )
 }
 
-fn print_help(program: &str) -> Result<()> {
+fn print_help() -> Result<()> {
     let text = format!(
         "{}\n\npositional arguments:\n  {{issues,prs}}\n    issues    search Issues in one repository\n    prs       search pull requests in one repository\n\noptions:\n  -h, --help  show this help message and exit\n",
-        usage(program)
+        usage()
     );
     super::write_stdout(&text)
 }
 
-fn print_issues_help(program: &str) -> Result<()> {
-    print_subcommand_help(program, "issues", "search Issues in one repository")
+fn print_issues_help() -> Result<()> {
+    print_subcommand_help("issues", "search Issues in one repository")
 }
 
-fn print_pull_requests_help(program: &str) -> Result<()> {
-    print_subcommand_help(program, "prs", "search pull requests in one repository")
+fn print_pull_requests_help() -> Result<()> {
+    print_subcommand_help("prs", "search pull requests in one repository")
 }
 
-fn print_subcommand_help(program: &str, name: &str, description: &str) -> Result<()> {
+fn print_subcommand_help(name: &str, description: &str) -> Result<()> {
     super::write_stdout(&format!(
-        "usage: {program} search {name} [-h] [--repo REPO] [--limit N] query\n\npositional arguments:\n  query       GitHub search keywords\n\noptions:\n  -h, --help   show this help and exit\n  --repo REPO  OWNER/REPO; inferred from cwd when omitted\n  --limit N    return at most N items, from 1 through 100 (default: 20)\n\n{description}\n"
+        "usage: {PROGRAM_NAME} search {name} [-h] [--repo REPO] [--limit N] query\n\npositional arguments:\n  query       GitHub search keywords\n\noptions:\n  -h, --help   show this help and exit\n  --repo REPO  OWNER/REPO; inferred from cwd when omitted\n  --limit N    return at most N items, from 1 through 100 (default: 20)\n\n{description}\n"
     ))
 }
 
@@ -197,7 +156,7 @@ mod tests {
 
     #[test]
     fn rejects_non_numeric_limit() {
-        assert!(parse_limit("not-a-number", "gh-loupe").is_err());
+        assert!(limit_option("--limit=not-a-number", &mut std::iter::empty()).is_err());
     }
 
     #[test]

@@ -15,7 +15,6 @@ struct Args {
     action: Action,
     target: String,
     repo: Option<String>,
-    program: String,
 }
 
 enum Action {
@@ -29,12 +28,11 @@ pub fn run() -> Result<()> {
         action,
         target,
         repo,
-        program,
     } = parse_args()?;
     let result = match action {
-        Action::Pr(action) => pr::execute(action, &target, repo, &program)?,
-        Action::Issue(action) => issue::execute(action, &target, repo, &program)?,
-        Action::Search(action) => search::execute(action, &target, repo, &program)?,
+        Action::Pr(action) => pr::execute(action, &target, repo)?,
+        Action::Issue(action) => issue::execute(action, &target, repo)?,
+        Action::Search(action) => search::execute(action, &target, repo)?,
     };
     let output =
         serde_json::to_string(&result).map_err(|error| Exit::message(error.to_string()))?;
@@ -42,17 +40,14 @@ pub fn run() -> Result<()> {
 }
 
 fn parse_args() -> Result<Args> {
-    let mut args = env::args_os();
-    let executable = args.next();
-    let program = displayed_program_name(executable.as_ref().and_then(|s| s.to_str())).to_owned();
-    let mut values = args
+    let mut values = env::args_os()
+        .skip(1)
         .map(std::ffi::OsString::into_string)
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| root_argument_error(&program, "arguments must be valid UTF-8"))?
+        .map_err(|_| root_argument_error("arguments must be valid UTF-8"))?
         .into_iter();
     let Some(mut resource_value) = values.next() else {
         return Err(root_argument_error(
-            &program,
             "the following arguments are required: resource",
         ));
     };
@@ -64,43 +59,39 @@ fn parse_args() -> Result<Args> {
     if root_positional_only {
         let Some(value) = values.next() else {
             return Err(root_argument_error(
-                &program,
                 "the following arguments are required: resource",
             ));
         };
         resource_value = value;
     }
     if !root_positional_only && (resource_value == "-h" || resource_value == "--help") {
-        print_root_help(&program)?;
+        print_root_help()?;
         std::process::exit(0);
     }
 
     match resource_value.as_str() {
-        "pr" => pr::parse(&program, values),
-        "issue" => issue::parse(&program, values),
-        "search" => search::parse(&program, values),
-        other => Err(root_argument_error(
-            &program,
-            &format!(
-                "argument resource: invalid choice: '{other}' (choose from 'pr', 'issue', 'search')"
-            ),
-        )),
+        "pr" => pr::parse(values),
+        "issue" => issue::parse(values),
+        "search" => search::parse(values),
+        other => Err(root_argument_error(&format!(
+            "argument resource: invalid choice: '{other}' (choose from 'pr', 'issue', 'search')"
+        ))),
     }
 }
 
-fn root_usage(program: &str) -> String {
-    format!("usage: {program} [-h] [--version] {{pr,issue,search}} ...")
+fn root_usage() -> String {
+    format!("usage: {PROGRAM_NAME} [-h] [--version] {{pr,issue,search}} ...")
 }
 
-fn root_argument_error(program: &str, message: &str) -> Exit {
-    argument_error(program, &root_usage(program), "", message)
+fn root_argument_error(message: &str) -> Exit {
+    argument_error(&root_usage(), "", message)
 }
 
-pub fn argument_error(program: &str, usage: &str, command: &str, message: &str) -> Exit {
+pub fn argument_error(usage: &str, command: &str, message: &str) -> Exit {
     let command = if command.is_empty() {
-        program.to_owned()
+        PROGRAM_NAME.to_owned()
     } else {
-        format!("{program} {command}")
+        format!("{PROGRAM_NAME} {command}")
     };
     Exit {
         message: format!("{usage}\n{command}: error: {message}"),
@@ -113,6 +104,30 @@ pub fn exact_long_option_value<'a>(value: &'a str, option: &str) -> Option<&'a s
     (name == option).then_some(value)
 }
 
+fn limit_option(
+    option: &str,
+    values: &mut impl Iterator<Item = String>,
+) -> std::result::Result<Option<u8>, &'static str> {
+    let next;
+    let value = if option == "--limit" {
+        next = values
+            .next()
+            .filter(|value| value == "-" || !value.starts_with('-'))
+            .ok_or("argument --limit: expected one argument")?;
+        &next
+    } else if let Some(value) = exact_long_option_value(option, "--limit") {
+        value
+    } else {
+        return Ok(None);
+    };
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=100).contains(n))
+        .map(Some)
+        .ok_or("argument --limit: must be between 1 and 100")
+}
+
 struct SubcommandArgs {
     positionals: Vec<String>,
     repo: Option<String>,
@@ -120,11 +135,10 @@ struct SubcommandArgs {
 }
 
 fn parse_subcommand_args<I, F>(
-    program: &str,
     mut values: I,
     positional_count: usize,
-    argument_error: fn(&str, &str) -> Exit,
-    print_help: fn(&str) -> Result<()>,
+    argument_error: fn(&str) -> Exit,
+    print_help: fn() -> Result<()>,
     mut parse_option: F,
 ) -> Result<SubcommandArgs>
 where
@@ -156,21 +170,15 @@ where
         match value.as_str() {
             "--repo" => {
                 let Some(value) = values.next() else {
-                    return Err(argument_error(
-                        program,
-                        "argument --repo: expected one argument",
-                    ));
+                    return Err(argument_error("argument --repo: expected one argument"));
                 };
                 if value != "-" && value.starts_with('-') {
-                    return Err(argument_error(
-                        program,
-                        "argument --repo: expected one argument",
-                    ));
+                    return Err(argument_error("argument --repo: expected one argument"));
                 }
                 repo = Some(value);
             }
             "-h" | "--help" => {
-                print_help(program)?;
+                print_help()?;
                 std::process::exit(0);
             }
             option => {
@@ -193,32 +201,40 @@ where
     })
 }
 
-fn unrecognized_args(
-    program: &str,
-    argument_error: fn(&str, &str) -> Exit,
-    unrecognized: &[String],
-) -> Result<()> {
+fn parse_target_args<I>(
+    values: I,
+    argument_error: fn(&str) -> Exit,
+    print_help: fn() -> Result<()>,
+) -> Result<(String, Option<String>)>
+where
+    I: Iterator<Item = String>,
+{
+    let parsed = parse_subcommand_args(values, 1, argument_error, print_help, |_, _| Ok(false))?;
+    let mut positionals = parsed.positionals.into_iter();
+    let Some(target) = positionals.next() else {
+        return Err(argument_error(
+            "the following arguments are required: target",
+        ));
+    };
+    unrecognized_args(argument_error, &parsed.unrecognized)?;
+    Ok((target, parsed.repo))
+}
+
+fn unrecognized_args(argument_error: fn(&str) -> Exit, unrecognized: &[String]) -> Result<()> {
     if unrecognized.is_empty() {
         Ok(())
     } else {
-        Err(argument_error(
-            program,
-            &format!("unrecognized arguments: {}", unrecognized.join(" ")),
-        ))
+        Err(argument_error(&format!(
+            "unrecognized arguments: {}",
+            unrecognized.join(" ")
+        )))
     }
 }
 
-fn displayed_program_name(value: Option<&str>) -> &str {
-    value
-        .and_then(|value| value.rsplit('/').next())
-        .filter(|value| !value.is_empty())
-        .unwrap_or(PROGRAM_NAME)
-}
-
-fn print_root_help(program: &str) -> Result<()> {
+fn print_root_help() -> Result<()> {
     let text = format!(
         "{}\n\nRead fixed GitHub PR and Issue metadata without mutations.\n\npositional arguments:\n  {{pr,issue,search}}\n    pr        read pull request metadata and review data\n    issue     read issue metadata, comments, and relations\n    search    search Issues or pull requests\n\noptions:\n  -h, --help  show this help message and exit\n  --version   show program's version and exit\n",
-        root_usage(program)
+        root_usage()
     );
     write_stdout(&text)
 }

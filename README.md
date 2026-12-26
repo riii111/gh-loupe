@@ -70,24 +70,29 @@ cd gh-loupe
 PR=https://github.com/OWNER/REPO/pull/123
 
 gh-loupe pr triage --author @me --exclude-drafts --compact --repo OWNER/REPO
-gh-loupe pr triage 101 102 103 --repo OWNER/REPO
+gh-loupe pr triage 101 102 103 --compact --repo OWNER/REPO
+gh-loupe pr head "$PR"
 gh-loupe pr overview "$PR"
 gh-loupe pr review-threads "$PR"
 gh-loupe pr review-thread "$PR" REVIEW_THREAD_ID
 gh-loupe pr checks --failed-only "$PR"
 gh-loupe pr checks --failed-only --failed-diagnostics "$PR"
-gh-loupe pr checks "$PR" --wait --head current
-gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --required --wait-timeout 900
+gh-loupe pr checks "$PR" --wait --head current --failed-only
+gh-loupe pr checks "$PR" --wait --head "$HEAD_SHA" --failed-only --required --wait-timeout 900
 ```
 
 マージ候補の確認には `pr triage` を使います。作者指定では既定で Draft も含みます。`--exclude-drafts` で Draft を除外できます。
 AI に渡す JSON を短くするには `--compact` を付けます。[省略した項目の読み方](docs/reference.md#pull-request-triage)を参照してください。
+
+番号で指定するときは、`--repo OWNER/REPO` を付けるとリポジトリを推定する通信を省けます。
+レビューした版のCIを待つときは、`--head` にその版のSHAを渡します。保留中のジョブ名も確認するには `--failed-only` を外します。
 
 各コマンドのオプションは、`gh-loupe pr checks --help` のようにコマンドの末尾に `--help` を付けて確認できます。
 
 | Command | 取得内容 |
 |---|---|
 | `pr triage` | 複数PRのマージ判断材料 |
+| `pr head` | PR番号と現在のコミットSHA |
 | `pr overview` | PRの状態、review decision、CI集計 |
 | `pr comments` | PR全体へのコメント |
 | `pr files` | PRの変更ファイル一覧 |

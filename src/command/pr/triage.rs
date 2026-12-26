@@ -4,10 +4,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::command::PROGRAM_NAME;
 use crate::error::{Exit, Result};
 use crate::{output, usecase};
 
-pub(super) fn parse_args<I>(program: &str, values: I) -> Result<super::super::Args>
+pub(super) fn parse_args<I>(values: I) -> Result<super::super::Args>
 where
     I: Iterator<Item = String>,
 {
@@ -15,7 +16,6 @@ where
     let mut exclude_drafts = false;
     let mut compact = false;
     let parsed = super::super::parse_subcommand_args(
-        program,
         values,
         usize::MAX,
         argument_error,
@@ -35,7 +35,7 @@ where
                         .next()
                         .filter(|value| !value.starts_with('-'))
                         .ok_or_else(|| {
-                            argument_error(program, "argument --author: expected one argument")
+                            argument_error("argument --author: expected one argument")
                         })?,
                 )
             } else {
@@ -44,7 +44,6 @@ where
             if let Some(value) = value {
                 if author.replace(value).is_some() {
                     return Err(argument_error(
-                        program,
                         "argument --author: specified more than once",
                     ));
                 }
@@ -54,14 +53,13 @@ where
             }
         },
     )?;
-    super::super::unrecognized_args(program, argument_error, &parsed.unrecognized)?;
+    super::super::unrecognized_args(argument_error, &parsed.unrecognized)?;
     let numbers = parsed
         .positionals
         .iter()
         .map(|value| {
             super::positive_pr_number(value).ok_or_else(|| {
                 argument_error(
-                    program,
                     "PR numbers must be positive integers within GitHub GraphQL Int range",
                 )
             })
@@ -69,15 +67,11 @@ where
         .collect::<Result<Vec<_>>>()?;
     if author.is_some() != numbers.is_empty() {
         return Err(argument_error(
-            program,
             "provide either --author or one or more PR numbers",
         ));
     }
     if exclude_drafts && author.is_none() {
-        return Err(argument_error(
-            program,
-            "--exclude-drafts requires --author",
-        ));
+        return Err(argument_error("--exclude-drafts requires --author"));
     }
     if let Some(value) = &author
         && value != "@me"
@@ -87,10 +81,7 @@ where
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-'))
     {
-        return Err(argument_error(
-            program,
-            "author must be @me or a GitHub login",
-        ));
+        return Err(argument_error("author must be @me or a GitHub login"));
     }
     Ok(super::super::Args {
         action: super::super::Action::Pr(super::Action::Triage {
@@ -101,7 +92,6 @@ where
         }),
         target: String::new(),
         repo: parsed.repo,
-        program: program.to_owned(),
     })
 }
 
@@ -111,9 +101,8 @@ pub(super) fn execute(
     exclude_drafts: bool,
     compact: bool,
     repo: Option<String>,
-    program: &str,
 ) -> Result<serde_json::Value> {
-    let repository = super::super::target::resolve_repo(repo, argument_error, program)?;
+    let repository = super::super::target::resolve_repo(repo, argument_error)?;
     let mut data = std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
         if io::stderr().is_terminal() {
@@ -196,20 +185,19 @@ fn compact_results(data: &mut Value, repository: &str) {
     }
 }
 
-pub(super) fn argument_error(program: &str, message: &str) -> Exit {
+pub(super) fn argument_error(message: &str) -> Exit {
     super::super::argument_error(
-        program,
         &format!(
-            "usage: {program} pr triage [--repo REPO] [--compact] (--author LOGIN [--exclude-drafts] | NUMBER...)"
+            "usage: {PROGRAM_NAME} pr triage [--repo REPO] [--compact] (--author LOGIN [--exclude-drafts] | NUMBER...)"
         ),
         "pr triage",
         message,
     )
 }
 
-fn print_help(program: &str) -> Result<()> {
+fn print_help() -> Result<()> {
     super::super::write_stdout(&format!(
-        "usage: {program} pr triage [--repo REPO] [--compact] (--author LOGIN [--exclude-drafts] | NUMBER...)\n\nRead merge decision evidence for pull requests.\n"
+        "usage: {PROGRAM_NAME} pr triage [--repo REPO] [--compact] (--author LOGIN [--exclude-drafts] | NUMBER...)\n\nRead merge decision evidence for pull requests.\n"
     ))
 }
 

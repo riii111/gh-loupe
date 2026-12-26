@@ -5,13 +5,20 @@ if [ -n "${GH_TEST_CALLS_FILE:-}" ]; then
   printf '%s\n' "$*" >>"$GH_TEST_CALLS_FILE"
 fi
 
-record_overview_timing() {
-  local operation="$1"
-  if [ -n "${GH_OVERVIEW_TIMING_FILE:-}" ]; then
-    printf '%s start\n' "$operation" >>"$GH_OVERVIEW_TIMING_FILE"
-    sleep "${GH_OVERVIEW_SLEEP:-0}"
-    printf '%s end\n' "$operation" >>"$GH_OVERVIEW_TIMING_FILE"
+wait_for_overview_requests() {
+  local dir="${GH_OVERVIEW_STARTED:-}"
+  if [ -z "$dir" ]; then
+    return
   fi
+  : >"$dir/$1"
+  local deadline=$((SECONDS + 10))
+  until [[ -f "$dir/graphql" && -f "$dir/required" && -f "$dir/all" ]]; do
+    if (( SECONDS >= deadline )); then
+      printf 'overview requests did not overlap\n' >&2
+      return 1
+    fi
+    sleep 0.02
+  done
 }
 
 record_issue_timing() {
@@ -204,7 +211,7 @@ if [ "$1 $2" = "pr checks" ]; then
       exit 90
     fi
 
-    record_overview_timing "$bucket_kind"
+    wait_for_overview_requests "$bucket_kind"
     if [ "$bucket_kind" = required ]; then
       if [ "${GH_OVERVIEW_REQUIRED_FAILURE:-}" = 1 ]; then
         printf 'simulated required checks failure\n' >&2
@@ -347,6 +354,12 @@ if [ "$1 $2" = "api graphql" ]; then
   fi
   if [ "${GH_TEST_MISSING_PR:-}" = 1 ]; then
     printf '{"data":{"repository":{"pullRequest":null}}}\n'
+    exit 0
+  fi
+  if jq -e '.query | contains("{ headRefOid }")' <<<"$payload" >/dev/null; then
+    jq -e '.variables == {"owner":"riii111","name":"dotfiles","number":42}' <<<"$payload" >/dev/null
+    jq -nc --arg sha "${GH_TEST_HEAD_SHA:-ABCDEF0123456789ABCDEF0123456789ABCDEF01}" \
+      '{data:{repository:{pullRequest:{headRefOid:$sha}}}}'
     exit 0
   fi
   if [ "${GH_TEST_THREAD_DETAIL_NODE_ERROR:-}" = 1 ]; then
@@ -607,8 +620,8 @@ JSON
       printf 'simulated GraphQL overview failure\n' >&2
       exit 25
     fi
-    record_overview_timing graphql
-    if [ -n "${GH_OVERVIEW_TIMING_FILE:-}" ]; then
+    wait_for_overview_requests graphql
+    if [ -n "${GH_OVERVIEW_STARTED:-}" ]; then
       cat "$GH_FIXTURE_DATA/overview-timing.json"
       exit 0
     fi

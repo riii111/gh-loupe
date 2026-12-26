@@ -13,28 +13,23 @@ pub(super) fn resolve_target(
     repo: Option<String>,
     resource: Resource,
     validate_number: fn(&str) -> Option<String>,
-    argument_error: fn(&str, &str) -> Exit,
-    program: &str,
+    argument_error: fn(&str) -> Exit,
 ) -> Result<Target> {
     if let Some((url_repo, number)) = parse_url(target, resource) {
         if !is_repo(url_repo) {
-            return Err(argument_error(
-                program,
-                &format!(
-                    "{} URL must contain a valid OWNER/REPO",
-                    resource_name(resource)
-                ),
-            ));
+            return Err(argument_error(&format!(
+                "{} URL must contain a valid OWNER/REPO",
+                resource_name(resource)
+            )));
         }
         if repo
             .as_ref()
             .is_some_and(|repo| !repo.eq_ignore_ascii_case(url_repo))
         {
             let resource_name = resource_url_name(resource);
-            return Err(argument_error(
-                program,
-                &format!("--repo conflicts with the {resource_name} URL"),
-            ));
+            return Err(argument_error(&format!(
+                "--repo conflicts with the {resource_name} URL"
+            )));
         }
         if let Some(number) = validate_number(number) {
             return Ok(Target {
@@ -45,9 +40,9 @@ pub(super) fn resolve_target(
     }
 
     let Some(number) = validate_number(target) else {
-        return Err(argument_error(program, resource_number_error(resource)));
+        return Err(argument_error(resource_number_error(resource)));
     };
-    let repository = resolve_repo(repo, argument_error, program)?;
+    let repository = resolve_repo(repo, argument_error)?;
     Ok(Target { repository, number })
 }
 
@@ -64,15 +59,14 @@ pub(super) fn is_target_like(
 
 pub(super) fn resolve_repo(
     repo: Option<String>,
-    argument_error: fn(&str, &str) -> Exit,
-    program: &str,
+    argument_error: fn(&str) -> Exit,
 ) -> Result<String> {
     let repo = match repo {
         Some(repo) => repo,
         None => github::current_repository_runtime()?,
     };
     if !is_repo(&repo) {
-        return Err(argument_error(program, "--repo must use OWNER/REPO format"));
+        return Err(argument_error("--repo must use OWNER/REPO format"));
     }
     Ok(repo)
 }

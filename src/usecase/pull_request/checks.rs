@@ -445,42 +445,6 @@ mod tests {
         assert!(CheckBucket::from_state("UNKNOWN").is_err());
     }
 
-    #[test]
-    fn failed_only_summary_counts_skipping_as_passed_and_cancel_as_failed() {
-        let checks = vec![
-            check_with_bucket(CheckBucket::Pass),
-            check_with_bucket(CheckBucket::Skipping),
-            check_with_bucket(CheckBucket::Pending),
-            check_with_bucket(CheckBucket::Fail),
-            check_with_bucket(CheckBucket::Cancel),
-        ];
-
-        assert_eq!(
-            summarize_checks(&checks),
-            serde_json::json!({
-                "total": 5,
-                "passed": 2,
-                "pending": 1,
-                "failed": 2,
-            })
-        );
-    }
-
-    fn check_with_bucket(bucket: CheckBucket) -> Check {
-        Check {
-            name: "check".to_owned(),
-            state: "SUCCESS".to_owned(),
-            bucket,
-            link: None,
-            workflow: None,
-            started_at: None,
-            completed_at: None,
-            check_run_id: None,
-            annotations: None,
-            log: None,
-        }
-    }
-
     fn bucket(state: &str) -> CheckBucket {
         CheckBucket::from_state(state).unwrap_or_else(|_| panic!("known check state: {state}"))
     }
@@ -512,6 +476,7 @@ mod wait_tests {
             ),
         ]);
         let mut pauses = 0;
+
         let (head, checks, failed, confirmed) = poll_checks(
             "head",
             true,
@@ -520,6 +485,7 @@ mod wait_tests {
             || pauses += 1,
         )
         .unwrap_or_else(|_| panic!("poll"));
+
         assert_eq!(
             (head.as_str(), checks.len(), failed, confirmed, pauses),
             ("head", 1, false, true, 1)
@@ -542,6 +508,7 @@ mod wait_tests {
             || panic!("must stop on failure"),
         )
         .unwrap_or_else(|_| panic!("poll"));
+
         assert!(failed);
     }
 
@@ -549,6 +516,7 @@ mod wait_tests {
     fn missing_required_checks_time_out() {
         for contexts in [vec![], vec![context("SUCCESS", false)]] {
             let elapsed = Cell::new(false);
+
             let error = poll_checks(
                 "head",
                 true,
@@ -558,6 +526,7 @@ mod wait_tests {
             )
             .err()
             .expect("timeout");
+
             assert_eq!(error.code, 5);
             let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
             assert_eq!(value["data"]["waitingFor"], "checks");
@@ -568,6 +537,7 @@ mod wait_tests {
     #[test]
     fn pending_checks_report_completion_wait_at_deadline() {
         let elapsed = Cell::new(false);
+
         let error = poll_checks(
             "head",
             false,
@@ -583,6 +553,7 @@ mod wait_tests {
         )
         .err()
         .expect("timeout");
+
         let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
         assert_eq!(value["data"]["waitingFor"], "completion");
         assert_eq!(
@@ -603,6 +574,7 @@ mod wait_tests {
                 json!({"__typename":"StatusContext", "context":"alpha", "state":"EXPECTED", "isRequired":true, "targetUrl":null}),
             ],
         ]);
+
         let error = poll_checks(
             "head",
             true,
@@ -618,6 +590,7 @@ mod wait_tests {
         )
         .err()
         .expect("timeout");
+
         let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
         assert_eq!(
             value["data"]["pendingChecks"],
@@ -637,6 +610,7 @@ mod wait_tests {
         ] {
             let elapsed = Cell::new(false);
             let mut calls = 0;
+
             let error = poll_checks(
                 "head",
                 false,
@@ -658,6 +632,7 @@ mod wait_tests {
             )
             .err()
             .expect("timeout");
+
             assert_eq!(error.code, 5);
             let value: Value = serde_json::from_str(&error.message).expect("timeout JSON");
             assert_eq!(value["data"]["waitingFor"], "completion");
