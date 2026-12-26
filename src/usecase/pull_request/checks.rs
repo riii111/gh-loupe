@@ -326,6 +326,29 @@ fn wait_exit(status: &str, expected: &str, actual: Option<&str>, code: i32) -> E
 }
 
 pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions) -> Result<Value> {
+    execute_with(
+        target,
+        required,
+        options,
+        github::graphql::pull_request_check_contexts,
+        collect_diagnostics,
+    )
+}
+
+fn execute_with(
+    target: &Target,
+    required: bool,
+    options: CheckDiagnosticsOptions,
+    list: impl FnOnce(&Target, Instant, &str) -> Result<(String, Vec<Value>)>,
+    diagnose: impl FnOnce(
+        &Target,
+        &mut [Check],
+        CheckDiagnosticsOptions,
+        &str,
+        Instant,
+        &str,
+    ) -> Result<()>,
+) -> Result<Value> {
     let diagnostics_requested = options.failed_diagnostics || options.include_failed_logs;
     let timeout_message = format!(
         "failed check diagnostics timed out after {} seconds",
@@ -339,11 +362,10 @@ pub fn execute(target: &Target, required: bool, options: CheckDiagnosticsOptions
     })?;
 
     let checks = if diagnostics_requested {
-        let (head_oid, contexts) =
-            github::graphql::pull_request_check_contexts(target, deadline, &timeout_message)?;
+        let (head_oid, contexts) = list(target, deadline, &timeout_message)?;
         let mut checks = validate_check_contexts(&contexts, required)?;
         checks.sort_by(compare_checks);
-        collect_diagnostics(
+        diagnose(
             target,
             &mut checks,
             options,
@@ -446,6 +468,47 @@ fn summarize_checks(checks: &[Check]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listing_and_diagnostics_share_the_same_deadline() {
+        let target = Target {
+            repository: "owner/repo".into(),
+            number: "42".into(),
+        };
+        let options = CheckDiagnosticsOptions {
+            selection: CheckSelection::All,
+            failed_diagnostics: true,
+            include_failed_logs: false,
+            timeout_seconds: 3,
+            quiet: true,
+        };
+        let mut listed = None;
+        let mut diagnosed = None;
+
+        let result = execute_with(
+            &target,
+            true,
+            options,
+            |_, deadline, _| {
+                listed = Some(deadline);
+                let failure = serde_json::json!({
+                    "__typename": "StatusContext", "context": "ci", "state": "FAILURE",
+                    "isRequired": true, "targetUrl": null
+                });
+                Ok(("head".into(), vec![failure]))
+            },
+            |_, _, _, _, deadline, _| {
+                diagnosed = Some(deadline);
+                Ok(())
+            },
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(
+            diagnosed.expect("diagnostic deadline"),
+            listed.expect("listing deadline")
+        );
+    }
 
     #[test]
     fn check_bucket_maps_all_known_states() {
