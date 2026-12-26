@@ -21,8 +21,9 @@
 取得中に対象の SHA が変わると、その PR はエラーになる。
 認証、通信、レート制限、タイムアウト、GitHub CLI のエラーではコマンド全体が失敗する。
 
-作者指定ではオープンな PR を Draft も含めて最大 100 件取得する。
-`data.search` の `totalCount`、`truncated`、`incompleteResults` は Draft を除外する前の検索結果を表す。
+作者指定ではオープンな PR を最大 100 件取得する。既定では Draft も含む。
+`--exclude-drafts` は検索条件に `draft:false` を加え、応答に残った Draft も詳細取得の対象から外す。
+`data.search` の `totalCount`、`truncated`、`incompleteResults` は GitHub の検索応答の集計で、総数と詳細取得に成功した件数は異なる場合がある。
 番号指定では `data.search` は `null`。端末では 2 秒後から進捗が標準エラーに出る。
 
 `--compact` で省略された項目は **取得に成功した PR だけ** 次の値で補える。
@@ -91,7 +92,7 @@ PR 本文、PR・Issue のコメント、レビュー、スレッド内のコメ
 | 結果 | 並び順 | 項目 |
 |---|---|---|
 | `data.comments` | `createdAt` 昇順 | `id`、`url`、`author`、`body`、`createdAt`、`updatedAt`、`detailsOmitted` |
-| `pr reviews` | `submittedAt` 昇順。日時が `null` のレビューも残る | `id`、`author`、`state`、`body`、`submittedAt`、`commitOid`、`detailsOmitted` |
+| `pr reviews` | `submittedAt` 昇順。日時が `null` のレビューは末尾に並び、`--limit` の件数にも含まれる | `id`、`author`、`state`、`body`、`submittedAt`、`commitOid`、`detailsOmitted` |
 
 件数またはコメントの更新日時を指定した場合だけ、`totalCount` と `truncated` が付く。
 件数は日時で絞った後、件数制限を適用する前の総数で、件数制限による省略があるときだけ `truncated` が真になる。
